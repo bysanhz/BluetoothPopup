@@ -10,9 +10,22 @@
 		9A4BD9762FA0B9D100DFCC70 /* BluetoothPopup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BluetoothPopup.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		9A4BD9882FA1CB5600DFCC70 /* Exceptions for "BluetoothPopup" folder in "BluetoothPopup" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 9A4BD9752FA0B9D100DFCC70 /* BluetoothPopup */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		9A4BD9782FA0B9D200DFCC70 /* BluetoothPopup */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				9A4BD9882FA1CB5600DFCC70 /* Exceptions for "BluetoothPopup" folder in "BluetoothPopup" target */,
+			);
 			path = BluetoothPopup;
 			sourceTree = "<group>";
 		};
@@ -55,6 +68,7 @@
 				9A4BD9722FA0B9D100DFCC70 /* Sources */,
 				9A4BD9732FA0B9D100DFCC70 /* Frameworks */,
 				9A4BD9742FA0B9D100DFCC70 /* Resources */,
+				9A4BD9842FA1B33500DFCC70 /* ShellScript */,
 			);
 			buildRules = (
 			);
@@ -113,6 +127,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		9A4BD9842FA1B33500DFCC70 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 12;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# ======== newADD start======\n# 将 Xcode 构建出来的 BluetoothPopup.app 自动复制到项目目录下的 Products 文件夹。\n# 这个版本带诊断日志，适合排查 Run Script 是否真的执行。\n\nset -u\n\nDEST_DIR=\"${HOME}/Projects/BluetoothPopup/Products\"\nAPP_NAME=\"${PRODUCT_NAME:-BluetoothPopup}.app\"\nDEST_APP=\"${DEST_DIR}/${APP_NAME}\"\nLOG_FILE=\"${DEST_DIR}/copy_build.log\"\n\nmkdir -p \"${DEST_DIR}\"\n\n{\n    echo \"================ BluetoothPopup copy app script ================\"\n    echo \"DATE               = $(date)\"\n    echo \"HOME               = ${HOME}\"\n    echo \"PROJECT_DIR        = ${PROJECT_DIR:-<empty>}\"\n    echo \"BUILT_PRODUCTS_DIR = ${BUILT_PRODUCTS_DIR:-<empty>}\"\n    echo \"PRODUCT_NAME       = ${PRODUCT_NAME:-<empty>}\"\n    echo \"APP_NAME           = ${APP_NAME}\"\n    echo \"DEST_DIR           = ${DEST_DIR}\"\n    echo \"DEST_APP           = ${DEST_APP}\"\n    echo \"===============================================================\"\n} > \"${LOG_FILE}\"\n\nSRC_APP=\"${BUILT_PRODUCTS_DIR:-}/${APP_NAME}\"\n\nif [ ! -d \"${SRC_APP}\" ]; then\n    echo \"Primary source app not found: ${SRC_APP}\" >> \"${LOG_FILE}\"\n    echo \"Searching DerivedData...\" >> \"${LOG_FILE}\"\n\n    SRC_APP=\"$(find \"${HOME}/Library/Developer/Xcode/DerivedData\" \\\n        -path \"*/Build/Products/Debug/${APP_NAME}\" \\\n        -type d 2>/dev/null | head -n 1)\"\n\n    echo \"Fallback SRC_APP = ${SRC_APP}\" >> \"${LOG_FILE}\"\nfi\n\nif [ -z \"${SRC_APP}\" ] || [ ! -d \"${SRC_APP}\" ]; then\n    echo \"ERROR: Source app still not found.\" >> \"${LOG_FILE}\"\n    echo \"See log: ${LOG_FILE}\"\n    exit 1\nfi\n\nif [ -d \"${DEST_APP}\" ]; then\n    rm -rf \"${DEST_APP}\"\nfi\n\nditto \"${SRC_APP}\" \"${DEST_APP}\"\n\necho \"Copy succeeded: ${DEST_APP}\" >> \"${LOG_FILE}\"\necho \"================ done ================\" >> \"${LOG_FILE}\"\n# =========== newADD end ========\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		9A4BD9722FA0B9D100DFCC70 /* Sources */ = {
@@ -262,8 +297,10 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				ENABLE_USER_SELECTED_FILES = readonly;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BluetoothPopup/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "本应用需要访问蓝牙设备状态，用于在设备连接或断开时显示提醒。";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -317,8 +354,10 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				ENABLE_USER_SELECTED_FILES = readonly;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BluetoothPopup/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "本应用需要访问蓝牙设备状态，用于在设备连接或断开时显示提醒。";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
