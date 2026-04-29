@@ -11,13 +11,23 @@
 //  5. 运行后，在 macOS 顶部菜单栏右侧查看蓝牙图标。
 //  6. 菜单中可开启/关闭自动刷新，并设置刷新间隔，单位为 ms。
 //  7. 刷新间隔最低 100ms，Stepper 每次加减 100ms。
-//  8. 菜单中可分别选择“连接弹窗素材”和“断开弹窗素材”。
-//  9. 连接素材和断开素材可分别调节宽度、高度和缩放因子。
-//  10. 宽度、高度、缩放支持滑块调节，也支持数字输入。
-//  11. 宽高表示素材画布大小；缩放因子表示素材在画布内部的显示倍率。
-//  12. 缩放因子小于 1 时，素材缩小，周围保留透明区域。
-//  13. 缩放因子大于 1 时，素材放大，超出画布部分会被裁切。
-//  14. 检测到设备连接时，弹窗用绿色标识并显示连接素材；检测到设备断开时，弹窗用红色标识并显示断开素材。
+//  8. 默认高频刷新只使用 IOBluetooth / GameController，避免 system_profiler 导致卡顿。
+//  9. 如需补全蓝牙系统信息，可打开“深度扫描”，深度扫描会按设定秒数低频调用 system_profiler。
+//  10. 菜单设置区可选择是否播放 GIF；关闭时只显示静态预览。
+//  11. 右上角真实弹窗会播放 GIF。
+//  12. 真实弹窗播放 GIF 时会创建新的 NSImage，避免和菜单预览共用动画状态导致跳帧。
+//  13. 连接素材和断开素材可分别调节宽度、高度、缩放因子、中心 X 偏移、中心 Y 偏移。
+//  14. 宽度、高度、缩放、中心 X、中心 Y 支持滑块调节，也支持数字输入。
+//  15. 数字输入框只有按 Enter 后才提交生效。
+//  16. 点击“更换图片/GIF”后，文件选择器作为独立面板弹出，不依赖 MenuBarExtra 的 sheet。
+//  17. 用户可分别自定义连接弹窗/断开弹窗的标题颜色、标语、字体和字号。
+//  18. 标题颜色使用自定义置顶 NSColorPanel，避免颜色选择窗口被菜单挡住。
+//  19. 字体选择使用独立字体选择窗口，不在菜单栏里渲染完整字体列表。
+//  20. 字体“应用上次”会分别复用连接区/断开区最近一次选择的字体。
+//  21. 颜色“应用上次”会分别复用连接区/断开区最近一次选择的颜色。
+//  22. 弹窗里的标语、设备名、地址会统一使用用户自定义颜色和字体。
+//  23. 菜单栏设备列表不受自定义标语影响，只显示真实连接状态。
+//  24. 检测到设备连接时，弹窗显示连接标语、连接颜色和连接素材；检测到设备断开时，弹窗显示断开标语、断开颜色和断开素材。
 //
 
 import SwiftUI
@@ -27,6 +37,7 @@ import Combine
 import IOBluetooth
 import GameController
 import UniformTypeIdentifiers
+import CoreText
 
 
 // ======== newADD start======
@@ -61,11 +72,7 @@ struct BluetoothDeviceEvent: Identifiable, Equatable {
         isConnected ? "checkmark.circle.fill" : "xmark.circle.fill"
     }
 
-    var tintColor: Color {
-        isConnected ? .green : .red
-    }
-
-    var stateText: String {
+    var defaultStateText: String {
         isConnected ? "已连接" : "已断开"
     }
 }
@@ -86,11 +93,12 @@ final class FloatingToastModel: ObservableObject {
 
 
 // ======== newADD start======
-/// 统一管理弹窗素材尺寸、缩放因子与弹窗尺寸。
+/// 统一管理弹窗素材尺寸、缩放因子、中心偏移、标语字号与弹窗尺寸。
 struct ToastLayout {
     static let defaultMediaWidth: Double = 132
     static let defaultMediaHeight: Double = 104
     static let defaultMediaScale: Double = 1.0
+    static let defaultMediaOffset: Double = 0
 
     static let minMediaWidth: Double = 56
     static let maxMediaWidth: Double = 220
@@ -100,6 +108,13 @@ struct ToastLayout {
 
     static let minMediaScale: Double = 0.2
     static let maxMediaScale: Double = 2.5
+
+    static let minMediaOffset: Double = -200
+    static let maxMediaOffset: Double = 200
+
+    static let defaultSloganFontSize: Double = 17
+    static let minSloganFontSize: Double = 10
+    static let maxSloganFontSize: Double = 32
 
     static let textWidth: CGFloat = 188
 
@@ -118,6 +133,15 @@ struct ToastLayout {
         return CGFloat(max(minMediaScale, min(value, maxMediaScale)))
     }
 
+    static func mediaOffset(from rawValue: Double) -> CGFloat {
+        return CGFloat(max(minMediaOffset, min(rawValue, maxMediaOffset)))
+    }
+
+    static func sloganFontSize(from rawValue: Double) -> CGFloat {
+        let value = rawValue == 0 ? defaultSloganFontSize : rawValue
+        return CGFloat(max(minSloganFontSize, min(value, maxSloganFontSize)))
+    }
+
     static func toastWidth(from rawMediaWidth: Double) -> CGFloat {
         let mediaWidth = mediaWidth(from: rawMediaWidth)
         return min(460, max(292, 8 + mediaWidth + 10 + textWidth + 10))
@@ -126,6 +150,702 @@ struct ToastLayout {
     static func toastHeight(from rawMediaHeight: Double) -> CGFloat {
         let mediaHeight = mediaHeight(from: rawMediaHeight)
         return max(82, mediaHeight + 16)
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 右上角弹窗的主题默认值。
+struct BluetoothThemeDefaults {
+    static let connectedColorHex = "#22C55E"
+    static let disconnectedColorHex = "#EF4444"
+
+    static let connectedSlogan = "已连接"
+    static let disconnectedSlogan = "已断开"
+
+    static let connectedFontName = ""
+    static let disconnectedFontName = ""
+
+    static let connectedFontSize = ToastLayout.defaultSloganFontSize
+    static let disconnectedFontSize = ToastLayout.defaultSloganFontSize
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// Color 和十六进制字符串互转。
+extension Color {
+    init(hexString: String, fallback: Color = .green) {
+        let cleaned = hexString
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+
+        guard cleaned.count == 6 else {
+            self = fallback
+            return
+        }
+
+        var value: UInt64 = 0
+
+        guard Scanner(string: cleaned).scanHexInt64(&value) else {
+            self = fallback
+            return
+        }
+
+        let red = Double((value >> 16) & 0xFF) / 255.0
+        let green = Double((value >> 8) & 0xFF) / 255.0
+        let blue = Double(value & 0xFF) / 255.0
+
+        self = Color(red: red, green: green, blue: blue)
+    }
+
+    func toHexString(defaultHex: String) -> String {
+        let nsColor = NSColor(self)
+
+        guard let rgbColor = nsColor.usingColorSpace(.sRGB) else {
+            return defaultHex
+        }
+
+        let red = Int(round(rgbColor.redComponent * 255))
+        let green = Int(round(rgbColor.greenComponent * 255))
+        let blue = Int(round(rgbColor.blueComponent * 255))
+
+        return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 置顶颜色选择面板管理器。
+///
+/// 详细说明：
+/// - SwiftUI 原生 ColorPicker 在 MenuBarExtra 里有时不会置顶；
+/// - 这里直接调用 NSColorPanel.shared；
+/// - 手动设置 level = .modalPanel，并 orderFrontRegardless；
+/// - 颜色实时变化时写回 hex 字符串。
+final class TopLevelColorPanelManager: NSObject {
+    static let shared = TopLevelColorPanelManager()
+
+    private var onChange: ((String) -> Void)?
+
+    private override init() {
+        super.init()
+    }
+
+    func show(
+        initialHex: String,
+        fallbackHex: String,
+        onChange: @escaping (String) -> Void
+    ) {
+        self.onChange = onChange
+
+        let initialColor = NSColor(
+            Color(hexString: initialHex, fallback: Color(hexString: fallbackHex))
+        )
+
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.color = initialColor
+        panel.level = .modalPanel
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.setTarget(self)
+        panel.setAction(#selector(colorChanged(_:)))
+
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func colorChanged(_ sender: NSColorPanel) {
+        guard let rgbColor = sender.color.usingColorSpace(.sRGB) else {
+            return
+        }
+
+        let red = Int(round(rgbColor.redComponent * 255))
+        let green = Int(round(rgbColor.greenComponent * 255))
+        let blue = Int(round(rgbColor.blueComponent * 255))
+
+        let hex = String(format: "#%02X%02X%02X", red, green, blue)
+        onChange?(hex)
+    }
+}
+
+
+/// 自定义置顶颜色选择按钮。
+///
+/// 详细说明：
+/// - 点击后打开置顶 NSColorPanel；
+/// - 颜色实时写回 hexString；
+/// - onColorChanged 用于把当前颜色记录为“上次颜色”；
+/// - 连接区和断开区会分别记录自己的上次颜色。
+struct TopLevelColorPickerButton: View {
+    let label: String
+    @Binding var hexString: String
+    let fallbackHex: String
+    let onColorChanged: ((String) -> Void)?
+
+    private var currentColor: Color {
+        Color(hexString: hexString, fallback: Color(hexString: fallbackHex))
+    }
+
+    var body: some View {
+        Button {
+            TopLevelColorPanelManager.shared.show(
+                initialHex: hexString,
+                fallbackHex: fallbackHex
+            ) { newHex in
+                hexString = newHex
+                onColorChanged?(newHex)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.caption)
+
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(currentColor)
+                    .frame(width: 38, height: 18)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1)
+                    )
+            }
+        }
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 根据字体名和字号构造 SwiftUI Font。
+func customSloganFont(fontName: String, fontSize: Double) -> Font {
+    let trimmedName = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let size = ToastLayout.sloganFontSize(from: fontSize)
+
+    if trimmedName.isEmpty {
+        return .system(size: size, weight: .semibold)
+    }
+
+    return .custom(trimmedName, size: size)
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 系统字体目录。
+final class FontCatalog {
+    static let shared = FontCatalog()
+
+    let postScriptFontNames: [String]
+    let commonFontNames: [String]
+
+    private init() {
+        let rawNames = CTFontManagerCopyAvailablePostScriptNames() as NSArray
+
+        let names = rawNames.compactMap { item -> String? in
+            guard let name = item as? String else {
+                return nil
+            }
+
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        let allNames = Array(Set(names)).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+
+        self.postScriptFontNames = allNames
+
+        let preferredNames = [
+            "PingFangSC-Regular",
+            "PingFangSC-Semibold",
+            "PingFangSC-Medium",
+            "PingFangSC-Light",
+            "PingFangSC-Thin",
+            "PingFangSC-Ultralight",
+            "HiraginoSans-W3",
+            "HiraginoSans-W6",
+            "HiraginoSansGB-W3",
+            "HiraginoSansGB-W6",
+            "HanziPenSC-W3",
+            "HanziPenSC-W5",
+            "STHeitiSC-Light",
+            "STHeitiSC-Medium",
+            "Songti-SC-Regular",
+            "Songti-SC-Bold",
+            "Kaiti-SC-Regular",
+            "Kaiti-SC-Bold",
+            "HelveticaNeue",
+            "HelveticaNeue-Medium",
+            "HelveticaNeue-Bold",
+            "ArialMT",
+            "Arial-BoldMT",
+            "Avenir-Book",
+            "Avenir-Medium",
+            "Avenir-Heavy",
+            "Menlo-Regular",
+            "Menlo-Bold",
+            "CourierNewPSMT",
+            "CourierNewPS-BoldMT",
+            "SFPro-Regular",
+            "SFPro-Semibold"
+        ]
+
+        let nameSet = Set(allNames)
+        let validPreferred = preferredNames.filter { nameSet.contains($0) }
+
+        if validPreferred.isEmpty {
+            self.commonFontNames = Array(allNames.prefix(40))
+        } else {
+            self.commonFontNames = validPreferred
+        }
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 独立字体选择窗口。
+final class FontPickerWindowManager {
+    static let shared = FontPickerWindowManager()
+
+    private var panel: NSPanel?
+
+    private init() {}
+
+    func show(
+        title: String,
+        initialFontName: String,
+        previewText: String,
+        tintColor: Color,
+        onApply: @escaping (String) -> Void
+    ) {
+        close()
+
+        NSApplication.shared.activate(ignoringOtherApps: true)
+
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
+            styleMask: [.titled, .closable, .utilityWindow],
+            backing: .buffered,
+            defer: false
+        )
+
+        panel.title = title
+        panel.isReleasedWhenClosed = false
+
+        // 字体选择窗口提高到 modalPanel，避免被菜单栏窗口或其他窗口挡住。
+        panel.level = .modalPanel
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let rootView = FontPickerPanelView(
+            title: title,
+            initialFontName: initialFontName,
+            previewText: previewText,
+            tintColor: tintColor,
+            onCancel: { [weak self] in
+                self?.close()
+            },
+            onApply: { [weak self] selectedFontName in
+                onApply(selectedFontName)
+                self?.close()
+            }
+        )
+
+        panel.contentView = NSHostingView(rootView: rootView)
+
+        self.panel = panel
+
+        panel.center()
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+    }
+
+    func close() {
+        panel?.orderOut(nil)
+        panel = nil
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 自定义字体选择面板 View。
+struct FontPickerPanelView: View {
+    let title: String
+    let initialFontName: String
+    let previewText: String
+    let tintColor: Color
+    let onCancel: () -> Void
+    let onApply: (String) -> Void
+
+    @State private var searchText: String = ""
+    @State private var selectedFontName: String
+    @State private var showAllFontsWhenEmptySearch: Bool = false
+
+    private let allFontNames: [String] = FontCatalog.shared.postScriptFontNames
+    private let commonFontNames: [String] = FontCatalog.shared.commonFontNames
+
+    init(
+        title: String,
+        initialFontName: String,
+        previewText: String,
+        tintColor: Color,
+        onCancel: @escaping () -> Void,
+        onApply: @escaping (String) -> Void
+    ) {
+        self.title = title
+        self.initialFontName = initialFontName
+        self.previewText = previewText
+        self.tintColor = tintColor
+        self.onCancel = onCancel
+        self.onApply = onApply
+        self._selectedFontName = State(initialValue: initialFontName)
+    }
+
+    private var cleanedPreviewText: String {
+        let trimmed = previewText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "弹窗标语预览 Bluetooth Popup 123" : trimmed
+    }
+
+    private var displayedFontNames: [String] {
+        let trimmedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSelectedFontName = selectedFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var result: [String]
+
+        if trimmedSearchText.isEmpty {
+            result = showAllFontsWhenEmptySearch ? allFontNames : commonFontNames
+        } else {
+            result = allFontNames.filter { fontName in
+                fontName.localizedCaseInsensitiveContains(trimmedSearchText)
+            }
+        }
+
+        if !trimmedSelectedFontName.isEmpty && !result.contains(trimmedSelectedFontName) {
+            result.insert(trimmedSelectedFontName, at: 0)
+        }
+
+        return result
+    }
+
+    private var selectedFontDisplayName: String {
+        selectedFontName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "系统默认" : selectedFontName
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            headerView
+
+            searchBarView
+
+            fontListView
+
+            previewView
+
+            footerView
+        }
+        .padding(16)
+        .frame(width: 560, height: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+
+            Text("搜索使用系统全部字体；未搜索时默认只显示常用字体，以避免列表卡顿。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var searchBarView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+
+                TextField("搜索字体 PostScript 名称，例如 PingFang、Hei、Arial、Menlo", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            Toggle("未搜索时显示全部字体", isOn: $showAllFontsWhenEmptySearch)
+                .font(.caption)
+        }
+    }
+
+    private var fontListView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("字体列表")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Text("\(displayedFontNames.count) 个结果")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    systemDefaultRow
+
+                    ForEach(displayedFontNames, id: \.self) { fontName in
+                        fontRow(fontName)
+                    }
+                }
+                .padding(6)
+            }
+            .frame(height: 250)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.quaternary, lineWidth: 1)
+            )
+        }
+    }
+
+    private var systemDefaultRow: some View {
+        Button {
+            selectedFontName = ""
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: selectedFontName.isEmpty ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selectedFontName.isEmpty ? tintColor : .secondary)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("系统默认")
+                        .font(.system(size: 13, weight: .semibold))
+
+                    Text(cleanedPreviewText)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(tintColor)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selectedFontName.isEmpty ? tintColor.opacity(0.12) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func fontRow(_ fontName: String) -> some View {
+        let isSelected = fontName == selectedFontName
+
+        return Button {
+            selectedFontName = fontName
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? tintColor : .secondary)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fontName)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Text(cleanedPreviewText)
+                        .font(.custom(fontName, size: 14))
+                        .foregroundStyle(tintColor)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? tintColor.opacity(0.12) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var previewView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("当前选择：\(selectedFontDisplayName)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Text(cleanedPreviewText)
+                .font(customSloganFont(fontName: selectedFontName, fontSize: 22))
+                .foregroundStyle(tintColor)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(tintColor.opacity(0.08))
+                )
+        }
+    }
+
+    private var footerView: some View {
+        HStack {
+            Button("取消") {
+                onCancel()
+            }
+
+            Spacer()
+
+            Button("恢复系统默认") {
+                selectedFontName = ""
+            }
+
+            Button("应用") {
+                onApply(selectedFontName)
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 素材图片/GIF 缓存。
+///
+/// 详细说明：
+/// - 静态预览使用缓存，避免菜单界面重复从磁盘加载图片；
+/// - 真实弹窗播放 GIF 时使用 freshAnimatedImage，每次创建新的 NSImage；
+/// - 这样可以避免菜单预览和右上角弹窗共用同一个 GIF 动画状态，减少连接弹窗跳帧。
+final class MediaImageCache {
+    static let shared = MediaImageCache()
+
+    private let staticPreviewCache = NSCache<NSString, NSImage>()
+
+    private init() {}
+
+    /// 静态预览用：可缓存。
+    func staticPreviewImage(for path: String) -> NSImage? {
+        let key = path as NSString
+
+        if let cachedImage = staticPreviewCache.object(forKey: key) {
+            return cachedImage
+        }
+
+        guard FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+
+        guard let image = NSImage(contentsOfFile: path) else {
+            return nil
+        }
+
+        staticPreviewCache.setObject(image, forKey: key)
+        return image
+    }
+
+    /// 动画弹窗用：不复用缓存里的 NSImage，尽量避免 GIF 播放状态被菜单预览干扰。
+    func freshAnimatedImage(for path: String) -> NSImage? {
+        guard FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+
+        guard let image = NSImage(contentsOfFile: path) else {
+            return nil
+        }
+
+        image.cacheMode = .never
+        return image
+    }
+
+    /// 兼容旧调用：默认返回静态预览图。
+    func image(for path: String) -> NSImage? {
+        staticPreviewImage(for: path)
+    }
+
+    func preload(path: String) {
+        _ = staticPreviewImage(for: path)
+    }
+
+    func remove(path: String) {
+        staticPreviewCache.removeObject(forKey: path as NSString)
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 独立文件选择器管理器。
+final class MediaPickerCoordinator {
+    static let shared = MediaPickerCoordinator()
+
+    private var retainedPanel: NSOpenPanel?
+
+    private init() {}
+
+    func pickImageOrGIF(
+        title: String,
+        completion: @escaping (URL?) -> Void
+    ) {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.level = .modalPanel
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+
+        retainedPanel = panel
+
+        panel.begin { [weak self] response in
+            guard let self else {
+                completion(nil)
+                return
+            }
+
+            let selectedURL = response == .OK ? panel.url : nil
+
+            panel.orderOut(nil)
+            self.retainedPanel = nil
+
+            completion(selectedURL)
+
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+
+        panel.center()
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
     }
 }
 // =========== newADD end ========
@@ -218,7 +938,7 @@ final class FloatingToastWindowManager {
                 self.position(panel: panel, event: event)
                 panel.orderFrontRegardless()
 
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.88, blendDuration: 0.08)) {
+                withAnimation(.easeOut(duration: 0.16)) {
                     model.isVisible = true
                 }
 
@@ -254,8 +974,8 @@ final class FloatingToastWindowManager {
             self.position(panel: panel, event: event)
             panel.orderFrontRegardless()
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.88, blendDuration: 0.08)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+                withAnimation(.easeOut(duration: 0.16)) {
                     model.isVisible = true
                 }
             }
@@ -289,11 +1009,11 @@ final class FloatingToastWindowManager {
                 return
             }
 
-            withAnimation(.easeInOut(duration: 0.20)) {
+            withAnimation(.easeInOut(duration: 0.14)) {
                 model.isVisible = false
             }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self, weak model] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self, weak model] in
                 guard let self, let model else {
                     return
                 }
@@ -317,9 +1037,11 @@ final class FloatingToastWindowManager {
 /// 支持 GIF 动画的 NSImageView 包装。
 struct AnimatedMediaView: NSViewRepresentable {
     let filePath: String
+    let shouldAnimate: Bool
 
     final class Coordinator {
         var lastFilePath: String = ""
+        var lastShouldAnimate: Bool = false
         weak var imageView: NSImageView?
     }
 
@@ -336,7 +1058,7 @@ struct AnimatedMediaView: NSViewRepresentable {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.imageAlignment = .alignCenter
-        imageView.animates = true
+        imageView.animates = shouldAnimate
         imageView.wantsLayer = true
         imageView.layer?.masksToBounds = true
 
@@ -350,43 +1072,61 @@ struct AnimatedMediaView: NSViewRepresentable {
         ])
 
         context.coordinator.imageView = imageView
+        context.coordinator.lastShouldAnimate = shouldAnimate
 
         return container
     }
 
+    /// 更新 NSImageView。
+    ///
+    /// 关键修复：
+    /// - shouldAnimate == true 时，不再复用缓存 NSImage，而是每次使用 freshAnimatedImage；
+    /// - 先关闭 animates、清空 image，再重新赋值，最后再打开 animates；
+    /// - 这样可以让 GIF 在右上角弹窗中尽量从新的动画状态开始播放，减少跳帧。
     func updateNSView(_ nsView: NSView, context: Context) {
-        guard context.coordinator.lastFilePath != filePath else {
-            return
-        }
-
-        context.coordinator.lastFilePath = filePath
-
         guard let imageView = context.coordinator.imageView else {
             return
         }
 
-        if FileManager.default.fileExists(atPath: filePath) {
-            imageView.image = NSImage(contentsOfFile: filePath)
-            imageView.imageScaling = .scaleProportionallyUpOrDown
-            imageView.imageAlignment = .alignCenter
-            imageView.animates = true
-        } else {
-            imageView.image = nil
+        let fileChanged = context.coordinator.lastFilePath != filePath
+        let animateChanged = context.coordinator.lastShouldAnimate != shouldAnimate
+
+        guard fileChanged || animateChanged else {
+            return
         }
+
+        context.coordinator.lastFilePath = filePath
+        context.coordinator.lastShouldAnimate = shouldAnimate
+
+        imageView.animates = false
+        imageView.image = nil
+
+        if shouldAnimate {
+            imageView.image = MediaImageCache.shared.freshAnimatedImage(for: filePath)
+        } else {
+            imageView.image = MediaImageCache.shared.staticPreviewImage(for: filePath)
+        }
+
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.imageAlignment = .alignCenter
+        imageView.animates = shouldAnimate
     }
 }
 // =========== newADD end ========
 
 
 // ======== newADD start======
-/// 在固定素材画布中显示图片/GIF，并应用缩放因子。
+/// 在固定素材画布中显示图片/GIF，并应用缩放因子和中心偏移。
 struct ScaledMediaCanvasView: View {
     let filePath: String
     let hasMedia: Bool
     let tint: Color
+    let shouldAnimate: Bool
     let widthRaw: Double
     let heightRaw: Double
     let scaleRaw: Double
+    let offsetXRaw: Double
+    let offsetYRaw: Double
     let placeholderSystemImage: String
 
     private var canvasWidth: CGFloat {
@@ -401,6 +1141,14 @@ struct ScaledMediaCanvasView: View {
         ToastLayout.mediaScale(from: scaleRaw)
     }
 
+    private var offsetX: CGFloat {
+        ToastLayout.mediaOffset(from: offsetXRaw)
+    }
+
+    private var offsetY: CGFloat {
+        ToastLayout.mediaOffset(from: offsetYRaw)
+    }
+
     private var cornerRadius: CGFloat {
         min(canvasWidth, canvasHeight) * 0.18
     }
@@ -410,9 +1158,10 @@ struct ScaledMediaCanvasView: View {
             Color.clear
 
             if hasMedia {
-                AnimatedMediaView(filePath: filePath)
+                AnimatedMediaView(filePath: filePath, shouldAnimate: shouldAnimate)
                     .frame(width: canvasWidth, height: canvasHeight)
                     .scaleEffect(scale, anchor: .center)
+                    .offset(x: offsetX, y: offsetY)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: max(10, cornerRadius), style: .continuous)
@@ -424,6 +1173,7 @@ struct ScaledMediaCanvasView: View {
                 }
                 .frame(width: canvasWidth, height: canvasHeight)
                 .scaleEffect(scale, anchor: .center)
+                .offset(x: offsetX, y: offsetY)
             }
         }
         .frame(width: canvasWidth, height: canvasHeight)
@@ -443,32 +1193,158 @@ struct ScaledMediaCanvasView: View {
 
 
 // ======== newADD start======
+/// 只有按下 Enter 才会把文本框内容提交到 Double 参数。
+struct CommitDoubleTextField: View {
+    @Binding var value: Double
+
+    let range: ClosedRange<Double>
+    let fractionDigits: Int
+    let width: CGFloat
+
+    @State private var text: String = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .frame(width: width)
+            .focused($isFocused)
+            .onAppear {
+                syncTextFromValue()
+            }
+            .onSubmit {
+                commitText()
+            }
+            .onChange(of: value) { _ in
+                if !isFocused {
+                    syncTextFromValue()
+                }
+            }
+            .onChange(of: isFocused) { focused in
+                if focused {
+                    syncTextFromValue()
+                } else {
+                    syncTextFromValue()
+                }
+            }
+    }
+
+    private func commitText() {
+        let normalizedText = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+
+        guard let rawValue = Double(normalizedText) else {
+            syncTextFromValue()
+            return
+        }
+
+        let clampedValue = max(range.lowerBound, min(rawValue, range.upperBound))
+        value = clampedValue
+        syncTextFromValue()
+    }
+
+    private func syncTextFromValue() {
+        let clampedValue = max(range.lowerBound, min(value, range.upperBound))
+
+        if value != clampedValue {
+            value = clampedValue
+        }
+
+        if fractionDigits <= 0 {
+            text = String(Int(round(clampedValue)))
+        } else {
+            text = String(format: "%.\(fractionDigits)f", clampedValue)
+        }
+    }
+}
+
+
+/// 只有按下 Enter 才会把文本框内容提交到 Int 参数。
+struct CommitIntTextField: View {
+    @Binding var value: Int
+
+    let range: ClosedRange<Int>
+    let width: CGFloat
+    let placeholder: String
+
+    @State private var text: String = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .font(.body)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .frame(width: width)
+            .focused($isFocused)
+            .onAppear {
+                syncTextFromValue()
+            }
+            .onSubmit {
+                commitText()
+            }
+            .onChange(of: value) { _ in
+                if !isFocused {
+                    syncTextFromValue()
+                }
+            }
+            .onChange(of: isFocused) { focused in
+                if focused {
+                    syncTextFromValue()
+                } else {
+                    syncTextFromValue()
+                }
+            }
+    }
+
+    private func commitText() {
+        let normalizedText = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+
+        guard let rawValue = Int(normalizedText) else {
+            syncTextFromValue()
+            return
+        }
+
+        let clampedValue = max(range.lowerBound, min(rawValue, range.upperBound))
+        value = clampedValue
+        syncTextFromValue()
+    }
+
+    private func syncTextFromValue() {
+        let clampedValue = max(range.lowerBound, min(value, range.upperBound))
+
+        if value != clampedValue {
+            value = clampedValue
+        }
+
+        text = String(clampedValue)
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
 /// 默认动画图标。
 struct DefaultToastAnimatedIconView: View {
-    let event: BluetoothDeviceEvent
-
-    @State private var isPulsing = false
+    let symbolName: String
+    let tintColor: Color
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(event.tintColor.opacity(0.12))
-                .frame(width: 48, height: 48)
-                .scaleEffect(isPulsing ? 1.12 : 0.92)
-                .opacity(isPulsing ? 0.65 : 1.0)
+                .fill(tintColor.opacity(0.14))
+                .frame(width: 42, height: 42)
 
-            Circle()
-                .fill(event.tintColor.opacity(0.18))
-                .frame(width: 38, height: 38)
-
-            Image(systemName: event.symbolName)
+            Image(systemName: symbolName)
                 .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(event.tintColor)
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
+                .foregroundStyle(tintColor)
         }
     }
 }
@@ -505,12 +1381,12 @@ struct FloatingToastView: View {
         ZStack {
             FloatingToastCardView(event: model.event)
                 .opacity(model.isVisible ? 1.0 : 0.0)
-                .scaleEffect(model.isVisible ? 1.0 : 0.96, anchor: .topTrailing)
-                .offset(x: model.isVisible ? 0 : 22, y: model.isVisible ? 0 : -5)
+                .scaleEffect(model.isVisible ? 1.0 : 0.985, anchor: .topTrailing)
+                .offset(x: model.isVisible ? 0 : 10, y: model.isVisible ? 0 : -3)
         }
         .frame(width: toastWidth, height: toastHeight)
         .animation(
-            .spring(response: 0.30, dampingFraction: 0.88, blendDuration: 0.08),
+            .easeOut(duration: 0.16),
             value: model.isVisible
         )
     }
@@ -529,10 +1405,28 @@ struct FloatingToastCardView: View {
     @AppStorage("toastConnectMediaWidth") private var toastConnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastConnectMediaHeight") private var toastConnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
     @AppStorage("toastConnectMediaScale") private var toastConnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+    @AppStorage("toastConnectMediaOffsetX") private var toastConnectMediaOffsetXRaw: Double = ToastLayout.defaultMediaOffset
+    @AppStorage("toastConnectMediaOffsetY") private var toastConnectMediaOffsetYRaw: Double = ToastLayout.defaultMediaOffset
 
     @AppStorage("toastDisconnectMediaWidth") private var toastDisconnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastDisconnectMediaHeight") private var toastDisconnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
     @AppStorage("toastDisconnectMediaScale") private var toastDisconnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+    @AppStorage("toastDisconnectMediaOffsetX") private var toastDisconnectMediaOffsetXRaw: Double = ToastLayout.defaultMediaOffset
+    @AppStorage("toastDisconnectMediaOffsetY") private var toastDisconnectMediaOffsetYRaw: Double = ToastLayout.defaultMediaOffset
+
+    @AppStorage("connectedColorHex") private var connectedColorHex: String = BluetoothThemeDefaults.connectedColorHex
+    @AppStorage("disconnectedColorHex") private var disconnectedColorHex: String = BluetoothThemeDefaults.disconnectedColorHex
+
+    @AppStorage("connectedSlogan") private var connectedSlogan: String = BluetoothThemeDefaults.connectedSlogan
+    @AppStorage("disconnectedSlogan") private var disconnectedSlogan: String = BluetoothThemeDefaults.disconnectedSlogan
+
+    @AppStorage("connectedFontName") private var connectedFontName: String = BluetoothThemeDefaults.connectedFontName
+    @AppStorage("disconnectedFontName") private var disconnectedFontName: String = BluetoothThemeDefaults.disconnectedFontName
+
+    @AppStorage("connectedFontSize") private var connectedFontSizeRaw: Double = BluetoothThemeDefaults.connectedFontSize
+    @AppStorage("disconnectedFontSize") private var disconnectedFontSizeRaw: Double = BluetoothThemeDefaults.disconnectedFontSize
+
+    @AppStorage("lightweightRenderingEnabled") private var lightweightRenderingEnabled: Bool = true
 
     private var currentMediaPath: String {
         event.isConnected ? toastConnectMediaPath : toastDisconnectMediaPath
@@ -548,6 +1442,44 @@ struct FloatingToastCardView: View {
 
     private var currentMediaScaleRaw: Double {
         event.isConnected ? toastConnectMediaScaleRaw : toastDisconnectMediaScaleRaw
+    }
+
+    private var currentMediaOffsetXRaw: Double {
+        event.isConnected ? toastConnectMediaOffsetXRaw : toastDisconnectMediaOffsetXRaw
+    }
+
+    private var currentMediaOffsetYRaw: Double {
+        event.isConnected ? toastConnectMediaOffsetYRaw : toastDisconnectMediaOffsetYRaw
+    }
+
+    private var currentTintColor: Color {
+        if event.isConnected {
+            return Color(hexString: connectedColorHex, fallback: Color(hexString: BluetoothThemeDefaults.connectedColorHex))
+        } else {
+            return Color(hexString: disconnectedColorHex, fallback: Color(hexString: BluetoothThemeDefaults.disconnectedColorHex))
+        }
+    }
+
+    private var currentSlogan: String {
+        let rawText = event.isConnected ? connectedSlogan : disconnectedSlogan
+        let trimmedText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedText.isEmpty ? event.defaultStateText : trimmedText
+    }
+
+    private var currentFontName: String {
+        event.isConnected ? connectedFontName : disconnectedFontName
+    }
+
+    private var currentFontSize: Double {
+        event.isConnected ? connectedFontSizeRaw : disconnectedFontSizeRaw
+    }
+
+    private var deviceNameFontSize: Double {
+        max(11, currentFontSize * 0.82)
+    }
+
+    private var addressFontSize: Double {
+        max(9, currentFontSize * 0.62)
     }
 
     private var toastWidth: CGFloat {
@@ -569,23 +1501,24 @@ struct FloatingToastCardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(event.tintColor)
+                        .fill(currentTintColor)
                         .frame(width: 8, height: 8)
 
-                    Text(event.stateText)
-                        .font(.headline)
-                        .foregroundStyle(event.tintColor)
+                    Text(currentSlogan)
+                        .font(customSloganFont(fontName: currentFontName, fontSize: currentFontSize))
+                        .foregroundStyle(currentTintColor)
                         .lineLimit(1)
                 }
 
                 Text(event.deviceName)
-                    .font(.body)
+                    .font(customSloganFont(fontName: currentFontName, fontSize: deviceNameFontSize))
+                    .foregroundStyle(currentTintColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(event.displayAddress)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(customSloganFont(fontName: currentFontName, fontSize: addressFontSize))
+                    .foregroundStyle(currentTintColor.opacity(0.78))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -597,13 +1530,31 @@ struct FloatingToastCardView: View {
         .padding(.trailing, 10)
         .padding(.vertical, 8)
         .frame(width: toastWidth, height: toastHeight)
-        .background(.ultraThinMaterial)
+        .background {
+            toastBackground
+        }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(event.tintColor.opacity(0.28), lineWidth: 1.2)
+                .strokeBorder(currentTintColor.opacity(0.28), lineWidth: 1.2)
         )
-        .shadow(color: event.tintColor.opacity(0.18), radius: 16, x: 0, y: 7)
+        .shadow(
+            color: lightweightRenderingEnabled ? .clear : currentTintColor.opacity(0.16),
+            radius: lightweightRenderingEnabled ? 0 : 12,
+            x: 0,
+            y: lightweightRenderingEnabled ? 0 : 6
+        )
+    }
+
+    @ViewBuilder
+    private var toastBackground: some View {
+        if lightweightRenderingEnabled {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(nsColor: NSColor.windowBackgroundColor).opacity(0.96))
+        } else {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(.ultraThinMaterial)
+        }
     }
 
     private var mediaView: some View {
@@ -612,18 +1563,24 @@ struct FloatingToastCardView: View {
                 ScaledMediaCanvasView(
                     filePath: currentMediaPath,
                     hasMedia: true,
-                    tint: event.tintColor,
+                    tint: currentTintColor,
+                    shouldAnimate: true,
                     widthRaw: currentMediaWidthRaw,
                     heightRaw: currentMediaHeightRaw,
                     scaleRaw: currentMediaScaleRaw,
+                    offsetXRaw: currentMediaOffsetXRaw,
+                    offsetYRaw: currentMediaOffsetYRaw,
                     placeholderSystemImage: "photo"
                 )
             } else {
-                DefaultToastAnimatedIconView(event: event)
-                    .frame(
-                        width: ToastLayout.mediaWidth(from: currentMediaWidthRaw),
-                        height: ToastLayout.mediaHeight(from: currentMediaHeightRaw)
-                    )
+                DefaultToastAnimatedIconView(
+                    symbolName: event.symbolName,
+                    tintColor: currentTintColor
+                )
+                .frame(
+                    width: ToastLayout.mediaWidth(from: currentMediaWidthRaw),
+                    height: ToastLayout.mediaHeight(from: currentMediaHeightRaw)
+                )
             }
         }
     }
@@ -643,9 +1600,19 @@ final class BluetoothMonitor: ObservableObject {
 
     private var timer: Timer?
     private var currentAutoRefreshInterval: TimeInterval?
+    private var refreshInFlight = false
+
     private var hasLoadedInitialSnapshot = false
     private var previousConnectionStates: [String: Bool] = [:]
     private var previousDeviceInfo: [String: BluetoothDeviceState] = [:]
+
+    private var deepScanEnabled: Bool = false
+    private var deepScanInterval: TimeInterval = 10.0
+
+    private var cachedProfilerDevices: [BluetoothDeviceState] = []
+    private var lastProfilerRefreshAt: Date = .distantPast
+
+    private var lastVisibleUpdateAt: Date = .distantPast
 
     init() {
         GCController.startWirelessControllerDiscovery(completionHandler: nil)
@@ -656,9 +1623,17 @@ final class BluetoothMonitor: ObservableObject {
         GCController.stopWirelessControllerDiscovery()
     }
 
-    func applyAutoRefreshSettings(isEnabled: Bool, intervalMs: Int) {
+    func applyAutoRefreshSettings(
+        isEnabled: Bool,
+        intervalMs: Int,
+        deepScanEnabled: Bool,
+        deepScanIntervalSec: Int
+    ) {
         let clampedIntervalMs = max(100, min(intervalMs, 600000))
         let interval = TimeInterval(clampedIntervalMs) / 1000.0
+
+        self.deepScanEnabled = deepScanEnabled
+        self.deepScanInterval = TimeInterval(max(5, min(deepScanIntervalSec, 600)))
 
         if !isEnabled {
             stopAutoRefresh()
@@ -666,23 +1641,24 @@ final class BluetoothMonitor: ObservableObject {
             return
         }
 
+        let deepText = deepScanEnabled ? "深度扫描：\(Int(self.deepScanInterval))s" : "深度扫描：关"
+        autoRefreshDescription = "自动刷新：\(clampedIntervalMs) ms · \(deepText)"
+
         if timer != nil, currentAutoRefreshInterval == interval {
-            autoRefreshDescription = "自动刷新：\(clampedIntervalMs) ms"
             return
         }
 
         stopAutoRefresh()
         startAutoRefresh(interval: interval, fireImmediately: devices.isEmpty)
-        autoRefreshDescription = "自动刷新：\(clampedIntervalMs) ms"
     }
 
     private func startAutoRefresh(interval: TimeInterval, fireImmediately: Bool) {
         if fireImmediately {
-            refreshDevices()
+            refreshDevices(forceDeepScan: false, showRefreshing: false)
         }
 
         let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            self?.refreshDevices()
+            self?.refreshDevices(forceDeepScan: false, showRefreshing: false)
         }
 
         RunLoop.main.add(newTimer, forMode: .common)
@@ -696,15 +1672,39 @@ final class BluetoothMonitor: ObservableObject {
         currentAutoRefreshInterval = nil
     }
 
-    func refreshDevices() {
-        guard !isRefreshing else {
+    /// 刷新蓝牙设备列表。
+    func refreshDevices(forceDeepScan: Bool = false, showRefreshing: Bool = false) {
+        guard !refreshInFlight else {
             return
         }
 
-        isRefreshing = true
+        refreshInFlight = true
+
+        if showRefreshing {
+            isRefreshing = true
+        }
+
+        let now = Date()
+        let shouldRefreshProfiler =
+            forceDeepScan ||
+            (deepScanEnabled && now.timeIntervalSince(lastProfilerRefreshAt) >= deepScanInterval)
+
+        let cachedProfilerSnapshot = cachedProfilerDevices
+        let shouldUpdateVisibleText = showRefreshing || now.timeIntervalSince(lastVisibleUpdateAt) >= 1.0
 
         DispatchQueue.global(qos: .utility).async {
-            let profilerDevices = self.readDevicesFromSystemProfiler()
+            let profilerDevices: [BluetoothDeviceState]
+            let refreshedProfilerDevices: [BluetoothDeviceState]?
+
+            if shouldRefreshProfiler {
+                let freshProfilerDevices = self.readDevicesFromSystemProfiler()
+                profilerDevices = freshProfilerDevices
+                refreshedProfilerDevices = freshProfilerDevices
+            } else {
+                profilerDevices = cachedProfilerSnapshot
+                refreshedProfilerDevices = nil
+            }
+
             let ioBluetoothDevices = self.readDevicesFromIOBluetooth()
             let gameControllerDevices = self.readDevicesFromGameController()
 
@@ -729,14 +1729,27 @@ final class BluetoothMonitor: ObservableObject {
             let updateText = "上次刷新：\(formatter.string(from: Date()))"
 
             DispatchQueue.main.async {
+                if let refreshedProfilerDevices {
+                    self.cachedProfilerDevices = refreshedProfilerDevices
+                    self.lastProfilerRefreshAt = Date()
+                }
+
                 self.detectStateChangesAndEmitEvents(cleanDevices)
 
                 if self.devices != cleanDevices {
                     self.devices = cleanDevices
                 }
 
-                self.lastUpdateText = updateText
-                self.isRefreshing = false
+                if shouldUpdateVisibleText {
+                    self.lastUpdateText = updateText
+                    self.lastVisibleUpdateAt = Date()
+                }
+
+                if showRefreshing {
+                    self.isRefreshing = false
+                }
+
+                self.refreshInFlight = false
             }
         }
     }
@@ -1274,6 +2287,12 @@ struct BluetoothMenuContentView: View {
     @AppStorage("autoRefreshEnabled") private var autoRefreshEnabled: Bool = true
     @AppStorage("refreshIntervalMs") private var refreshIntervalMs: Int = 1000
 
+    @AppStorage("deepScanEnabled") private var deepScanEnabled: Bool = false
+    @AppStorage("deepScanIntervalSec") private var deepScanIntervalSec: Int = 10
+
+    @AppStorage("menuPreviewGIFEnabled") private var menuPreviewGIFEnabled: Bool = false
+    @AppStorage("lightweightRenderingEnabled") private var lightweightRenderingEnabled: Bool = true
+
     @AppStorage("toastMediaPath") private var legacyToastMediaPath: String = ""
     @AppStorage("toastMediaWidth") private var legacyToastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastMediaHeight") private var legacyToastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
@@ -1284,13 +2303,42 @@ struct BluetoothMenuContentView: View {
     @AppStorage("toastConnectMediaWidth") private var toastConnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastConnectMediaHeight") private var toastConnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
     @AppStorage("toastConnectMediaScale") private var toastConnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+    @AppStorage("toastConnectMediaOffsetX") private var toastConnectMediaOffsetXRaw: Double = ToastLayout.defaultMediaOffset
+    @AppStorage("toastConnectMediaOffsetY") private var toastConnectMediaOffsetYRaw: Double = ToastLayout.defaultMediaOffset
 
     @AppStorage("toastDisconnectMediaWidth") private var toastDisconnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastDisconnectMediaHeight") private var toastDisconnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
     @AppStorage("toastDisconnectMediaScale") private var toastDisconnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+    @AppStorage("toastDisconnectMediaOffsetX") private var toastDisconnectMediaOffsetXRaw: Double = ToastLayout.defaultMediaOffset
+    @AppStorage("toastDisconnectMediaOffsetY") private var toastDisconnectMediaOffsetYRaw: Double = ToastLayout.defaultMediaOffset
+
+    @AppStorage("connectedColorHex") private var connectedColorHex: String = BluetoothThemeDefaults.connectedColorHex
+    @AppStorage("disconnectedColorHex") private var disconnectedColorHex: String = BluetoothThemeDefaults.disconnectedColorHex
+
+    @AppStorage("connectedSlogan") private var connectedSlogan: String = BluetoothThemeDefaults.connectedSlogan
+    @AppStorage("disconnectedSlogan") private var disconnectedSlogan: String = BluetoothThemeDefaults.disconnectedSlogan
+
+    @AppStorage("connectedFontName") private var connectedFontName: String = BluetoothThemeDefaults.connectedFontName
+    @AppStorage("disconnectedFontName") private var disconnectedFontName: String = BluetoothThemeDefaults.disconnectedFontName
+
+    @AppStorage("connectedFontSize") private var connectedFontSizeRaw: Double = BluetoothThemeDefaults.connectedFontSize
+    @AppStorage("disconnectedFontSize") private var disconnectedFontSizeRaw: Double = BluetoothThemeDefaults.disconnectedFontSize
+
+    // 连接区和断开区分别保存“上次应用字体”。
+    // 这样连接素材和断开素材不会互相覆盖。
+    @AppStorage("lastConnectedToastFontName") private var lastConnectedToastFontName: String = ""
+    @AppStorage("lastDisconnectedToastFontName") private var lastDisconnectedToastFontName: String = ""
+
+    // 连接区和断开区分别保存“上次应用颜色”。
+    @AppStorage("lastConnectedToastColorHex") private var lastConnectedToastColorHex: String = ""
+    @AppStorage("lastDisconnectedToastColorHex") private var lastDisconnectedToastColorHex: String = ""
 
     private var clampedRefreshIntervalMs: Int {
         max(100, min(refreshIntervalMs, 600000))
+    }
+
+    private var clampedDeepScanIntervalSec: Int {
+        max(5, min(deepScanIntervalSec, 600))
     }
 
     private var hasConnectMedia: Bool {
@@ -1307,43 +2355,59 @@ struct BluetoothMenuContentView: View {
 
             compactStatusView
 
-            settingsView
-
             Divider()
 
             deviceListView
+                .frame(height: 260)
+
+            Divider()
+
+            ScrollView {
+                settingsView
+            }
+            .frame(maxHeight: 450)
+            .scrollIndicators(.visible)
 
             Divider()
 
             footerView
         }
         .padding(12)
-        .frame(width: 500, height: 760)
+        .frame(width: 540, height: 860)
         .background(.regularMaterial)
         .onAppear {
             migrateLegacyToastMediaIfNeeded()
             migrateLegacyMediaSizeIfNeeded()
             normalizeRefreshIntervalIfNeeded()
+            normalizeDeepScanIntervalIfNeeded()
             normalizeToastMediaSettingsIfNeeded()
+            normalizeThemeSettingsIfNeeded()
 
-            monitor.applyAutoRefreshSettings(
-                isEnabled: autoRefreshEnabled,
-                intervalMs: clampedRefreshIntervalMs
-            )
+            applyRefreshSettings()
         }
-        .onChange(of: autoRefreshEnabled) { newValue in
-            monitor.applyAutoRefreshSettings(
-                isEnabled: newValue,
-                intervalMs: clampedRefreshIntervalMs
-            )
+        .onChange(of: autoRefreshEnabled) { _ in
+            applyRefreshSettings()
         }
         .onChange(of: refreshIntervalMs) { _ in
             normalizeRefreshIntervalIfNeeded()
-            monitor.applyAutoRefreshSettings(
-                isEnabled: autoRefreshEnabled,
-                intervalMs: clampedRefreshIntervalMs
-            )
+            applyRefreshSettings()
         }
+        .onChange(of: deepScanEnabled) { _ in
+            applyRefreshSettings()
+        }
+        .onChange(of: deepScanIntervalSec) { _ in
+            normalizeDeepScanIntervalIfNeeded()
+            applyRefreshSettings()
+        }
+    }
+
+    private func applyRefreshSettings() {
+        monitor.applyAutoRefreshSettings(
+            isEnabled: autoRefreshEnabled,
+            intervalMs: clampedRefreshIntervalMs,
+            deepScanEnabled: deepScanEnabled,
+            deepScanIntervalSec: clampedDeepScanIntervalSec
+        )
     }
 
     private var headerView: some View {
@@ -1384,32 +2448,24 @@ struct BluetoothMenuContentView: View {
 
     private var settingsView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Toggle("自动刷新", isOn: $autoRefreshEnabled)
-
-                Spacer()
-
-                TextField("1000", value: $refreshIntervalMs, format: .number)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 86)
-
-                Text("ms")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Stepper("", value: $refreshIntervalMs, in: 100...600000, step: 100)
-                    .labelsHidden()
-            }
+            performanceSettingsView
 
             mediaEditorBlock(
                 title: "连接素材",
                 kind: .connect,
                 path: toastConnectMediaPath,
                 hasMedia: hasConnectMedia,
-                tint: .green,
+                tint: connectedColor,
+                colorHex: $connectedColorHex,
+                fallbackHex: BluetoothThemeDefaults.connectedColorHex,
+                slogan: $connectedSlogan,
+                fontName: $connectedFontName,
+                fontSize: $connectedFontSizeRaw,
                 width: $toastConnectMediaWidthRaw,
                 height: $toastConnectMediaHeightRaw,
-                scale: $toastConnectMediaScaleRaw
+                scale: $toastConnectMediaScaleRaw,
+                offsetX: $toastConnectMediaOffsetXRaw,
+                offsetY: $toastConnectMediaOffsetYRaw
             )
 
             mediaEditorBlock(
@@ -1417,15 +2473,20 @@ struct BluetoothMenuContentView: View {
                 kind: .disconnect,
                 path: toastDisconnectMediaPath,
                 hasMedia: hasDisconnectMedia,
-                tint: .red,
+                tint: disconnectedColor,
+                colorHex: $disconnectedColorHex,
+                fallbackHex: BluetoothThemeDefaults.disconnectedColorHex,
+                slogan: $disconnectedSlogan,
+                fontName: $disconnectedFontName,
+                fontSize: $disconnectedFontSizeRaw,
                 width: $toastDisconnectMediaWidthRaw,
                 height: $toastDisconnectMediaHeightRaw,
-                scale: $toastDisconnectMediaScaleRaw
+                scale: $toastDisconnectMediaScaleRaw,
+                offsetX: $toastDisconnectMediaOffsetXRaw,
+                offsetY: $toastDisconnectMediaOffsetYRaw
             )
 
-            Text("宽高是素材画布大小；缩放因子控制素材在画布内的显示倍率。缩小时周围保留透明区域，放大时超出画布部分会被裁切。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            settingsGuideView
         }
         .padding(10)
         .background(
@@ -1438,17 +2499,118 @@ struct BluetoothMenuContentView: View {
         )
     }
 
+    private var performanceSettingsView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Toggle("自动刷新", isOn: $autoRefreshEnabled)
+
+                Spacer()
+
+                CommitIntTextField(
+                    value: $refreshIntervalMs,
+                    range: 100...600000,
+                    width: 86,
+                    placeholder: "1000"
+                )
+
+                Text("ms")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Stepper("", value: $refreshIntervalMs, in: 100...600000, step: 100)
+                    .labelsHidden()
+            }
+
+            HStack(spacing: 12) {
+                Toggle("深度扫描", isOn: $deepScanEnabled)
+
+                Spacer()
+
+                CommitIntTextField(
+                    value: $deepScanIntervalSec,
+                    range: 5...600,
+                    width: 70,
+                    placeholder: "10"
+                )
+
+                Text("秒")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Stepper("", value: $deepScanIntervalSec, in: 5...600, step: 5)
+                    .labelsHidden()
+            }
+
+            HStack(spacing: 12) {
+                Toggle("设置区播放 GIF", isOn: $menuPreviewGIFEnabled)
+
+                Spacer()
+
+                Toggle("轻量弹窗渲染", isOn: $lightweightRenderingEnabled)
+            }
+        }
+        .font(.caption)
+    }
+
+    private var settingsGuideView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("说明书")
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(.primary)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. 自动刷新：用于持续检测蓝牙连接/断开；间隔越小，响应越快，但系统负载越高。")
+                Text("2. 深度扫描：会调用 system_profiler 补全设备信息；如出现卡顿，建议关闭。")
+                Text("3. 设置区播放 GIF：只影响菜单里的素材预览；右上角连接/断开弹窗仍会正常播放 GIF。")
+                Text("4. 轻量弹窗渲染：开启后会减少毛玻璃和阴影效果，弹窗更流畅。")
+                Text("5. 连接素材/断开素材：可分别选择图片或 GIF，也可分别调整宽度、高度、缩放和中心偏移。")
+                Text("6. 字体：点击“选择字体...”会打开独立字体窗口；“系统默认”可恢复默认字体；“应用上次”可复用当前连接/断开类型最近一次选择的字体。")
+                Text("7. 颜色：点击“标题颜色”会打开置顶颜色面板；“应用上次”可复用当前连接/断开类型最近一次选择的颜色。")
+                Text("8. 数值输入：宽度、高度、缩放、中心 X、中心 Y 的输入框需要按 Enter 才会生效。")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: NSColor.controlBackgroundColor).opacity(0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(.quaternary, lineWidth: 1)
+        )
+    }
+
+    private var connectedColor: Color {
+        Color(hexString: connectedColorHex, fallback: Color(hexString: BluetoothThemeDefaults.connectedColorHex))
+    }
+
+    private var disconnectedColor: Color {
+        Color(hexString: disconnectedColorHex, fallback: Color(hexString: BluetoothThemeDefaults.disconnectedColorHex))
+    }
+
     private func mediaEditorBlock(
         title: String,
         kind: ToastMediaKind,
         path: String,
         hasMedia: Bool,
         tint: Color,
+        colorHex: Binding<String>,
+        fallbackHex: String,
+        slogan: Binding<String>,
+        fontName: Binding<String>,
+        fontSize: Binding<Double>,
         width: Binding<Double>,
         height: Binding<Double>,
-        scale: Binding<Double>
+        scale: Binding<Double>,
+        offsetX: Binding<Double>,
+        offsetY: Binding<Double>
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     Circle()
@@ -1473,19 +2635,33 @@ struct BluetoothMenuContentView: View {
                 }
             }
 
+            popupStyleControls(
+                title: title,
+                kind: kind,
+                tint: tint,
+                colorHex: colorHex,
+                fallbackHex: fallbackHex,
+                slogan: slogan,
+                fontName: fontName,
+                fontSize: fontSize
+            )
+
             HStack(alignment: .center, spacing: 12) {
                 ScaledMediaCanvasView(
                     filePath: path,
                     hasMedia: hasMedia,
                     tint: tint,
+                    shouldAnimate: menuPreviewGIFEnabled,
                     widthRaw: width.wrappedValue,
                     heightRaw: height.wrappedValue,
                     scaleRaw: scale.wrappedValue,
+                    offsetXRaw: offsetX.wrappedValue,
+                    offsetYRaw: offsetY.wrappedValue,
                     placeholderSystemImage: "photo"
                 )
                 .layoutPriority(1)
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     sliderInputRow(
                         title: "宽度",
                         value: width,
@@ -1513,7 +2689,25 @@ struct BluetoothMenuContentView: View {
                         suffix: "x"
                     )
 
-                    Text("可拖动滑块，也可直接输入数值")
+                    sliderInputRow(
+                        title: "中心X",
+                        value: offsetX,
+                        range: ToastLayout.minMediaOffset...ToastLayout.maxMediaOffset,
+                        step: 1,
+                        fractionDigits: 0,
+                        suffix: "px"
+                    )
+
+                    sliderInputRow(
+                        title: "中心Y",
+                        value: offsetY,
+                        range: ToastLayout.minMediaOffset...ToastLayout.maxMediaOffset,
+                        step: 1,
+                        fractionDigits: 0,
+                        suffix: "px"
+                    )
+
+                    Text("滑块实时生效；输入数值需按 Enter 生效")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -1531,14 +2725,300 @@ struct BluetoothMenuContentView: View {
         )
     }
 
-    // ======== newADD start======
-    /// 同时提供滑块和数字输入框的一行设置控件。
+    /// 弹窗样式控制区。
     ///
     /// 详细说明：
-    /// - value 是外部传入的 @AppStorage 绑定；
-    /// - clampedValue 会在用户输入时自动限制范围；
-    /// - Slider 和 TextField 共用同一个绑定，因此两者会同步更新；
-    /// - fractionDigits 控制输入框的小数位数，宽高为 0，缩放为 2。
+    /// - kind 用来区分连接素材和断开素材；
+    /// - 字体“应用上次”会分别读取连接区/断开区自己的上次字体；
+    /// - 颜色“应用上次”会分别读取连接区/断开区自己的上次颜色；
+    /// - 这样连接配置和断开配置互不覆盖。
+    private func popupStyleControls(
+        title: String,
+        kind: ToastMediaKind,
+        tint: Color,
+        colorHex: Binding<String>,
+        fallbackHex: String,
+        slogan: Binding<String>,
+        fontName: Binding<String>,
+        fontSize: Binding<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                TopLevelColorPickerButton(
+                    label: "标题颜色",
+                    hexString: colorHex,
+                    fallbackHex: fallbackHex,
+                    onColorChanged: { newHex in
+                        saveLastColorHex(newHex, for: kind)
+                    }
+                )
+                .frame(width: 118)
+
+                TextField("弹窗标语", text: slogan)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .frame(width: 130)
+
+                Text(colorHex.wrappedValue)
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 76, alignment: .leading)
+
+                Button("应用上次") {
+                    applyLastColor(kind: kind, to: colorHex)
+                }
+                .disabled(!canApplyLastColor(kind: kind, currentHex: colorHex.wrappedValue))
+
+                Spacer()
+            }
+
+            HStack(spacing: 8) {
+                Text("字体")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 38, alignment: .leading)
+
+                Text(fontName.wrappedValue.isEmpty ? "系统默认" : fontName.wrappedValue)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: 112, alignment: .leading)
+
+                Button("选择字体...") {
+                    openFontPicker(
+                        title: "\(title)字体",
+                        kind: kind,
+                        fontName: fontName,
+                        slogan: slogan,
+                        tint: tint
+                    )
+                }
+
+                Button("系统默认") {
+                    fontName.wrappedValue = ""
+                }
+
+                Button("应用上次") {
+                    applyLastFont(kind: kind, to: fontName)
+                }
+                .disabled(!canApplyLastFont(kind: kind, currentFontName: fontName.wrappedValue))
+            }
+
+            HStack(spacing: 8) {
+                Text("字号")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 38, alignment: .leading)
+
+                Slider(
+                    value: fontSize,
+                    in: ToastLayout.minSloganFontSize...ToastLayout.maxSloganFontSize,
+                    step: 1
+                )
+                .frame(minWidth: 120)
+
+                CommitDoubleTextField(
+                    value: fontSize,
+                    range: ToastLayout.minSloganFontSize...ToastLayout.maxSloganFontSize,
+                    fractionDigits: 0,
+                    width: 58
+                )
+
+                Text("pt")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, alignment: .leading)
+
+                Text("预览")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Text(slogan.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "弹窗标语" : slogan.wrappedValue)
+                    .font(customSloganFont(fontName: fontName.wrappedValue, fontSize: fontSize.wrappedValue))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.thinMaterial)
+        )
+    }
+
+    /// 打开独立字体选择窗口。
+    ///
+    /// 详细说明：
+    /// - kind 用来区分连接区和断开区；
+    /// - 连接区应用字体时，只保存到 lastConnectedToastFontName；
+    /// - 断开区应用字体时，只保存到 lastDisconnectedToastFontName。
+    private func openFontPicker(
+        title: String,
+        kind: ToastMediaKind,
+        fontName: Binding<String>,
+        slogan: Binding<String>,
+        tint: Color
+    ) {
+        let preview = slogan.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "弹窗标语预览 Bluetooth Popup 123"
+            : slogan.wrappedValue
+
+        FontPickerWindowManager.shared.show(
+            title: title,
+            initialFontName: fontName.wrappedValue,
+            previewText: preview,
+            tintColor: tint
+        ) { selectedFontName in
+            let trimmedSelectedFontName = selectedFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            fontName.wrappedValue = trimmedSelectedFontName
+
+            if !trimmedSelectedFontName.isEmpty {
+                saveLastFontName(trimmedSelectedFontName, for: kind)
+            }
+        }
+    }
+
+    /// 保存指定类型的上次字体。
+    private func saveLastFontName(_ fontName: String, for kind: ToastMediaKind) {
+        let trimmedFontName = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedFontName.isEmpty else {
+            return
+        }
+
+        switch kind {
+        case .connect:
+            lastConnectedToastFontName = trimmedFontName
+
+        case .disconnect:
+            lastDisconnectedToastFontName = trimmedFontName
+        }
+    }
+
+    /// 读取指定类型的上次字体。
+    private func lastFontName(for kind: ToastMediaKind) -> String {
+        switch kind {
+        case .connect:
+            return lastConnectedToastFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        case .disconnect:
+            return lastDisconnectedToastFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    /// 判断当前是否可以使用“应用上次字体”。
+    private func canApplyLastFont(kind: ToastMediaKind, currentFontName: String) -> Bool {
+        let trimmedLastFontName = lastFontName(for: kind)
+        let trimmedCurrentFontName = currentFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedLastFontName.isEmpty else {
+            return false
+        }
+
+        return trimmedLastFontName != trimmedCurrentFontName
+    }
+
+    /// 把当前类型最近一次应用过的字体应用到当前配置项。
+    private func applyLastFont(kind: ToastMediaKind, to fontName: Binding<String>) {
+        let trimmedLastFontName = lastFontName(for: kind)
+
+        guard !trimmedLastFontName.isEmpty else {
+            return
+        }
+
+        fontName.wrappedValue = trimmedLastFontName
+    }
+
+    /// 保存指定类型的上次颜色。
+    private func saveLastColorHex(_ colorHex: String, for kind: ToastMediaKind) {
+        let trimmedColorHex = normalizedHexString(colorHex)
+
+        guard !trimmedColorHex.isEmpty else {
+            return
+        }
+
+        switch kind {
+        case .connect:
+            lastConnectedToastColorHex = trimmedColorHex
+
+        case .disconnect:
+            lastDisconnectedToastColorHex = trimmedColorHex
+        }
+    }
+
+    /// 读取指定类型的上次颜色。
+    private func lastColorHex(for kind: ToastMediaKind) -> String {
+        switch kind {
+        case .connect:
+            return normalizedHexString(lastConnectedToastColorHex)
+
+        case .disconnect:
+            return normalizedHexString(lastDisconnectedToastColorHex)
+        }
+    }
+
+    /// 判断当前是否可以使用“应用上次颜色”。
+    private func canApplyLastColor(kind: ToastMediaKind, currentHex: String) -> Bool {
+        let trimmedLastHex = lastColorHex(for: kind)
+        let trimmedCurrentHex = normalizedHexString(currentHex)
+
+        guard !trimmedLastHex.isEmpty else {
+            return false
+        }
+
+        return trimmedLastHex != trimmedCurrentHex
+    }
+
+    /// 把当前类型最近一次应用过的颜色应用到当前配置项。
+    private func applyLastColor(kind: ToastMediaKind, to colorHex: Binding<String>) {
+        let trimmedLastHex = lastColorHex(for: kind)
+
+        guard !trimmedLastHex.isEmpty else {
+            return
+        }
+
+        colorHex.wrappedValue = trimmedLastHex
+    }
+
+    /// 标准化颜色字符串。
+    ///
+    /// 详细说明：
+    /// - 支持用户历史数据里可能存在的小写 hex；
+    /// - 统一转成 #RRGGBB；
+    /// - 非法格式返回空字符串。
+    private func normalizedHexString(_ rawValue: String) -> String {
+        let cleaned = rawValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+            .uppercased()
+
+        guard cleaned.count == 6 else {
+            return ""
+        }
+
+        guard cleaned.allSatisfy({ character in
+            character.isHexDigit
+        }) else {
+            return ""
+        }
+
+        return "#\(cleaned)"
+    }
+
+    private func colorBinding(hex: Binding<String>, fallbackHex: String) -> Binding<Color> {
+        Binding<Color>(
+            get: {
+                Color(hexString: hex.wrappedValue, fallback: Color(hexString: fallbackHex))
+            },
+            set: { newColor in
+                hex.wrappedValue = newColor.toHexString(defaultHex: fallbackHex)
+            }
+        )
+    }
+
     private func sliderInputRow(
         title: String,
         value: Binding<Double>,
@@ -1560,22 +3040,18 @@ struct BluetoothMenuContentView: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 32, alignment: .leading)
+                .frame(width: 38, alignment: .leading)
 
             Slider(value: clampedValue, in: range, step: step)
-                .frame(minWidth: 130)
+                .frame(minWidth: 120)
                 .controlSize(.regular)
 
-            TextField(
-                "",
+            CommitDoubleTextField(
                 value: clampedValue,
-                formatter: numberFormatter(fractionDigits: fractionDigits)
+                range: range,
+                fractionDigits: fractionDigits,
+                width: fractionDigits == 0 ? 58 : 62
             )
-            .textFieldStyle(.roundedBorder)
-            .font(.caption)
-            .monospacedDigit()
-            .multilineTextAlignment(.trailing)
-            .frame(width: fractionDigits == 0 ? 58 : 62)
 
             Text(suffix)
                 .font(.caption)
@@ -1583,23 +3059,6 @@ struct BluetoothMenuContentView: View {
                 .frame(width: 20, alignment: .leading)
         }
     }
-
-    /// 创建数字输入框使用的 NumberFormatter。
-    ///
-    /// 详细说明：
-    /// - 宽度和高度不保留小数；
-    /// - 缩放保留最多两位小数；
-    /// - 不使用分组分隔符，避免输入 1,000 这类格式造成解析歧义。
-    private func numberFormatter(fractionDigits: Int) -> NumberFormatter {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = fractionDigits
-        formatter.allowsFloats = fractionDigits > 0
-        return formatter
-    }
-    // =========== newADD end ========
 
     private var deviceListView: some View {
         Group {
@@ -1638,7 +3097,7 @@ struct BluetoothMenuContentView: View {
     private var footerView: some View {
         HStack(spacing: 10) {
             Button {
-                monitor.refreshDevices()
+                monitor.refreshDevices(forceDeepScan: true, showRefreshing: true)
             } label: {
                 Label("刷新设备", systemImage: "arrow.clockwise")
             }
@@ -1678,56 +3137,65 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    private func selectToastMedia(kind: ToastMediaKind) {
-        let panel = NSOpenPanel()
-        panel.title = kind.panelTitle
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.image]
-
-        let response = panel.runModal()
-
-        guard response == .OK, let sourceURL = panel.url else {
-            return
+    private func currentToastMediaPath(kind: ToastMediaKind) -> String {
+        switch kind {
+        case .connect:
+            return toastConnectMediaPath
+        case .disconnect:
+            return toastDisconnectMediaPath
         }
+    }
 
+    private func setToastMediaPath(_ path: String, kind: ToastMediaKind) {
+        switch kind {
+        case .connect:
+            toastConnectMediaPath = path
+        case .disconnect:
+            toastDisconnectMediaPath = path
+        }
+    }
+
+    private func selectToastMedia(kind: ToastMediaKind) {
+        MediaPickerCoordinator.shared.pickImageOrGIF(title: kind.panelTitle) { sourceURL in
+            if let sourceURL {
+                saveSelectedToastMedia(from: sourceURL, kind: kind)
+            }
+
+            DispatchQueue.main.async {
+                monitor.refreshDevices(forceDeepScan: false, showRefreshing: false)
+            }
+        }
+    }
+
+    private func saveSelectedToastMedia(from sourceURL: URL, kind: ToastMediaKind) {
         do {
             let fileManager = FileManager.default
             let appSupportURL = try appSupportDirectoryURL()
-            let fileExtension = sourceURL.pathExtension.isEmpty ? "image" : sourceURL.pathExtension
-            let destinationURL = appSupportURL.appendingPathComponent("\(kind.filePrefix).\(fileExtension)")
+            let oldPath = currentToastMediaPath(kind: kind)
+            let fileExtension = sourceURL.pathExtension.isEmpty ? "image" : sourceURL.pathExtension.lowercased()
+            let uniqueFileName = "\(kind.filePrefix)_\(UUID().uuidString).\(fileExtension)"
+            let destinationURL = appSupportURL.appendingPathComponent(uniqueFileName)
 
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try fileManager.removeItem(at: destinationURL)
+            if !oldPath.isEmpty, fileManager.fileExists(atPath: oldPath) {
+                MediaImageCache.shared.remove(path: oldPath)
+                try? fileManager.removeItem(atPath: oldPath)
             }
 
             try fileManager.copyItem(at: sourceURL, to: destinationURL)
-
-            switch kind {
-            case .connect:
-                toastConnectMediaPath = destinationURL.path
-            case .disconnect:
-                toastDisconnectMediaPath = destinationURL.path
-            }
+            MediaImageCache.shared.preload(path: destinationURL.path)
+            setToastMediaPath(destinationURL.path, kind: kind)
         } catch {
             print("选择弹窗素材失败：\(error)")
         }
     }
 
     private func clearToastMedia(kind: ToastMediaKind) {
-        let path: String
+        let path = currentToastMediaPath(kind: kind)
 
-        switch kind {
-        case .connect:
-            path = toastConnectMediaPath
-            toastConnectMediaPath = ""
-        case .disconnect:
-            path = toastDisconnectMediaPath
-            toastDisconnectMediaPath = ""
-        }
+        setToastMediaPath("", kind: kind)
 
         if !path.isEmpty {
+            MediaImageCache.shared.remove(path: path)
             try? FileManager.default.removeItem(atPath: path)
         }
     }
@@ -1763,10 +3231,12 @@ struct BluetoothMenuContentView: View {
 
         if toastConnectMediaPath.isEmpty {
             toastConnectMediaPath = legacyToastMediaPath
+            MediaImageCache.shared.preload(path: legacyToastMediaPath)
         }
 
         if toastDisconnectMediaPath.isEmpty {
             toastDisconnectMediaPath = legacyToastMediaPath
+            MediaImageCache.shared.preload(path: legacyToastMediaPath)
         }
     }
 
@@ -1798,6 +3268,22 @@ struct BluetoothMenuContentView: View {
         if !storedDoubleExists(forKey: "toastDisconnectMediaScale") {
             toastDisconnectMediaScaleRaw = ToastLayout.defaultMediaScale
         }
+
+        if !storedDoubleExists(forKey: "toastConnectMediaOffsetX") {
+            toastConnectMediaOffsetXRaw = ToastLayout.defaultMediaOffset
+        }
+
+        if !storedDoubleExists(forKey: "toastConnectMediaOffsetY") {
+            toastConnectMediaOffsetYRaw = ToastLayout.defaultMediaOffset
+        }
+
+        if !storedDoubleExists(forKey: "toastDisconnectMediaOffsetX") {
+            toastDisconnectMediaOffsetXRaw = ToastLayout.defaultMediaOffset
+        }
+
+        if !storedDoubleExists(forKey: "toastDisconnectMediaOffsetY") {
+            toastDisconnectMediaOffsetYRaw = ToastLayout.defaultMediaOffset
+        }
     }
 
     private func normalizeRefreshIntervalIfNeeded() {
@@ -1808,14 +3294,26 @@ struct BluetoothMenuContentView: View {
         }
     }
 
+    private func normalizeDeepScanIntervalIfNeeded() {
+        let normalizedValue = max(5, min(deepScanIntervalSec, 600))
+
+        if deepScanIntervalSec != normalizedValue {
+            deepScanIntervalSec = normalizedValue
+        }
+    }
+
     private func normalizeToastMediaSettingsIfNeeded() {
         let normalizedConnectWidth = Double(ToastLayout.mediaWidth(from: toastConnectMediaWidthRaw))
         let normalizedConnectHeight = Double(ToastLayout.mediaHeight(from: toastConnectMediaHeightRaw))
         let normalizedConnectScale = Double(ToastLayout.mediaScale(from: toastConnectMediaScaleRaw))
+        let normalizedConnectOffsetX = Double(ToastLayout.mediaOffset(from: toastConnectMediaOffsetXRaw))
+        let normalizedConnectOffsetY = Double(ToastLayout.mediaOffset(from: toastConnectMediaOffsetYRaw))
 
         let normalizedDisconnectWidth = Double(ToastLayout.mediaWidth(from: toastDisconnectMediaWidthRaw))
         let normalizedDisconnectHeight = Double(ToastLayout.mediaHeight(from: toastDisconnectMediaHeightRaw))
         let normalizedDisconnectScale = Double(ToastLayout.mediaScale(from: toastDisconnectMediaScaleRaw))
+        let normalizedDisconnectOffsetX = Double(ToastLayout.mediaOffset(from: toastDisconnectMediaOffsetXRaw))
+        let normalizedDisconnectOffsetY = Double(ToastLayout.mediaOffset(from: toastDisconnectMediaOffsetYRaw))
 
         if toastConnectMediaWidthRaw != normalizedConnectWidth {
             toastConnectMediaWidthRaw = normalizedConnectWidth
@@ -1829,6 +3327,14 @@ struct BluetoothMenuContentView: View {
             toastConnectMediaScaleRaw = normalizedConnectScale
         }
 
+        if toastConnectMediaOffsetXRaw != normalizedConnectOffsetX {
+            toastConnectMediaOffsetXRaw = normalizedConnectOffsetX
+        }
+
+        if toastConnectMediaOffsetYRaw != normalizedConnectOffsetY {
+            toastConnectMediaOffsetYRaw = normalizedConnectOffsetY
+        }
+
         if toastDisconnectMediaWidthRaw != normalizedDisconnectWidth {
             toastDisconnectMediaWidthRaw = normalizedDisconnectWidth
         }
@@ -1839,6 +3345,35 @@ struct BluetoothMenuContentView: View {
 
         if toastDisconnectMediaScaleRaw != normalizedDisconnectScale {
             toastDisconnectMediaScaleRaw = normalizedDisconnectScale
+        }
+
+        if toastDisconnectMediaOffsetXRaw != normalizedDisconnectOffsetX {
+            toastDisconnectMediaOffsetXRaw = normalizedDisconnectOffsetX
+        }
+
+        if toastDisconnectMediaOffsetYRaw != normalizedDisconnectOffsetY {
+            toastDisconnectMediaOffsetYRaw = normalizedDisconnectOffsetY
+        }
+    }
+
+    private func normalizeThemeSettingsIfNeeded() {
+        let normalizedConnectedFontSize = Double(ToastLayout.sloganFontSize(from: connectedFontSizeRaw))
+        let normalizedDisconnectedFontSize = Double(ToastLayout.sloganFontSize(from: disconnectedFontSizeRaw))
+
+        if connectedFontSizeRaw != normalizedConnectedFontSize {
+            connectedFontSizeRaw = normalizedConnectedFontSize
+        }
+
+        if disconnectedFontSizeRaw != normalizedDisconnectedFontSize {
+            disconnectedFontSizeRaw = normalizedDisconnectedFontSize
+        }
+
+        if connectedSlogan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            connectedSlogan = BluetoothThemeDefaults.connectedSlogan
+        }
+
+        if disconnectedSlogan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            disconnectedSlogan = BluetoothThemeDefaults.disconnectedSlogan
         }
     }
 }
