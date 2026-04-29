@@ -15,7 +15,7 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			zUzwwoG8b6lRg9SZp2k/BX8c9UE=
+			wOmsWtT428+ACGh3blhxVg+N1tY=
 			</data>
 			<key>requirement</key>
 			<string>identifier "BluetoothPopup.debug" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: bysan33hz@gmail.com (PMXZQCM7CB)" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */</string>

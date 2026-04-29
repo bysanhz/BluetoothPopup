@@ -21,10 +21,10 @@
 //  15. 数字输入框只有按 Enter 后才提交生效。
 //  16. 点击“更换图片/GIF”后，文件选择器作为独立面板弹出，不依赖 MenuBarExtra 的 sheet。
 //  17. 用户可分别自定义连接弹窗/断开弹窗的标题颜色、标语、字体和字号。
-//  18. 标题颜色使用自定义置顶 NSColorPanel，避免颜色选择窗口被菜单挡住。
-//  19. 字体选择使用独立字体选择窗口，不在菜单栏里渲染完整字体列表。
-//  20. 字体“应用上次”会分别复用连接区/断开区最近一次选择的字体。
-//  21. 颜色“应用上次”会分别复用连接区/断开区最近一次选择的颜色。
+//  18. 颜色选择使用独立置顶窗口，支持取消、恢复系统默认、应用。
+//  19. 字体选择使用独立置顶窗口，支持取消、恢复系统默认、应用。
+//  20. 字体“应用上次”会分别在连接区/断开区内恢复切换前的字体。
+//  21. 颜色“应用上次”会分别在连接区/断开区内恢复切换前的颜色。
 //  22. 弹窗里的标语、设备名、地址会统一使用用户自定义颜色和字体。
 //  23. 菜单栏设备列表不受自定义标语影响，只显示真实连接状态。
 //  24. 检测到设备连接时，弹窗显示连接标语、连接颜色和连接素材；检测到设备断开时，弹窗显示断开标语、断开颜色和断开素材。
@@ -218,75 +218,260 @@ extension Color {
 
 
 // ======== newADD start======
-/// 置顶颜色选择面板管理器。
-///
-/// 详细说明：
-/// - SwiftUI 原生 ColorPicker 在 MenuBarExtra 里有时不会置顶；
-/// - 这里直接调用 NSColorPanel.shared；
-/// - 手动设置 level = .modalPanel，并 orderFrontRegardless；
-/// - 颜色实时变化时写回 hex 字符串。
-final class TopLevelColorPanelManager: NSObject {
-    static let shared = TopLevelColorPanelManager()
+/// 根据字体名和字号构造 SwiftUI Font。
+func customSloganFont(fontName: String, fontSize: Double) -> Font {
+    let trimmedName = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let size = ToastLayout.sloganFontSize(from: fontSize)
 
-    private var onChange: ((String) -> Void)?
-
-    private override init() {
-        super.init()
+    if trimmedName.isEmpty {
+        return .system(size: size, weight: .semibold)
     }
 
+    return .custom(trimmedName, size: size)
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
+/// 自定义颜色选择窗口管理器。
+final class ColorPickerWindowManager {
+    static let shared = ColorPickerWindowManager()
+
+    private var panel: NSPanel?
+
+    private init() {}
+
     func show(
+        title: String,
         initialHex: String,
         fallbackHex: String,
-        onChange: @escaping (String) -> Void
+        onApply: @escaping (String) -> Void
     ) {
-        self.onChange = onChange
-
-        let initialColor = NSColor(
-            Color(hexString: initialHex, fallback: Color(hexString: fallbackHex))
-        )
-
-        let panel = NSColorPanel.shared
-        panel.showsAlpha = false
-        panel.isContinuous = true
-        panel.color = initialColor
-        panel.level = .modalPanel
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.setTarget(self)
-        panel.setAction(#selector(colorChanged(_:)))
+        close()
 
         NSApplication.shared.activate(ignoringOtherApps: true)
+
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 260),
+            styleMask: [.titled, .closable, .utilityWindow],
+            backing: .buffered,
+            defer: false
+        )
+
+        panel.title = title
+        panel.isReleasedWhenClosed = false
+        panel.level = .modalPanel
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let rootView = ColorPickerPanelView(
+            title: title,
+            initialHex: initialHex,
+            fallbackHex: fallbackHex,
+            onCancel: { [weak self] in
+                self?.close()
+            },
+            onApply: { [weak self] selectedHex in
+                onApply(selectedHex)
+                self?.close()
+            }
+        )
+
+        panel.contentView = NSHostingView(rootView: rootView)
+
+        self.panel = panel
+
+        panel.center()
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
 
-    @objc private func colorChanged(_ sender: NSColorPanel) {
-        guard let rgbColor = sender.color.usingColorSpace(.sRGB) else {
-            return
+    func close() {
+        panel?.orderOut(nil)
+        panel = nil
+    }
+}
+
+
+/// 自定义颜色选择窗口 View。
+struct ColorPickerPanelView: View {
+    let title: String
+    let initialHex: String
+    let fallbackHex: String
+    let onCancel: () -> Void
+    let onApply: (String) -> Void
+
+    @State private var selectedHex: String
+
+    init(
+        title: String,
+        initialHex: String,
+        fallbackHex: String,
+        onCancel: @escaping () -> Void,
+        onApply: @escaping (String) -> Void
+    ) {
+        self.title = title
+        self.initialHex = initialHex
+        self.fallbackHex = fallbackHex
+        self.onCancel = onCancel
+        self.onApply = onApply
+
+        let normalizedInitial = ColorPickerPanelView.normalizedHexString(initialHex)
+        let normalizedFallback = ColorPickerPanelView.normalizedHexString(fallbackHex)
+
+        self._selectedHex = State(initialValue: normalizedInitial.isEmpty ? normalizedFallback : normalizedInitial)
+    }
+
+    private var selectedColorBinding: Binding<Color> {
+        Binding<Color>(
+            get: {
+                Color(hexString: selectedHex, fallback: Color(hexString: fallbackHex))
+            },
+            set: { newColor in
+                selectedHex = newColor.toHexString(defaultHex: fallbackHex)
+            }
+        )
+    }
+
+    private var currentColor: Color {
+        Color(hexString: selectedHex, fallback: Color(hexString: fallbackHex))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            headerView
+
+            HStack(spacing: 14) {
+                ColorPicker(
+                    "选择颜色",
+                    selection: selectedColorBinding,
+                    supportsOpacity: false
+                )
+                .font(.body)
+
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(currentColor)
+                    .frame(width: 54, height: 32)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(.secondary.opacity(0.35), lineWidth: 1)
+                    )
+
+                TextField("#RRGGBB", text: $selectedHex)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospacedDigit())
+                    .frame(width: 110)
+                    .onSubmit {
+                        normalizeSelectedHexOrFallback()
+                    }
+            }
+
+            previewView
+
+            Spacer()
+
+            footerView
+        }
+        .padding(16)
+        .frame(width: 440, height: 260)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+
+            Text("颜色只会在点击“应用”后写入；点击“取消”不会改变当前设置。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var previewView: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(currentColor)
+                .frame(width: 10, height: 10)
+
+            Text("弹窗标题颜色预览")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(currentColor)
+
+            Spacer()
+
+            Text(selectedHex)
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(currentColor.opacity(0.08))
+        )
+    }
+
+    private var footerView: some View {
+        HStack {
+            Button("取消") {
+                onCancel()
+            }
+
+            Spacer()
+
+            Button("恢复系统默认") {
+                selectedHex = ColorPickerPanelView.normalizedHexString(fallbackHex)
+            }
+
+            Button("应用") {
+                normalizeSelectedHexOrFallback()
+                onApply(selectedHex)
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func normalizeSelectedHexOrFallback() {
+        let normalized = ColorPickerPanelView.normalizedHexString(selectedHex)
+        let normalizedFallback = ColorPickerPanelView.normalizedHexString(fallbackHex)
+
+        if normalized.isEmpty {
+            selectedHex = normalizedFallback
+        } else {
+            selectedHex = normalized
+        }
+    }
+
+    private static func normalizedHexString(_ rawValue: String) -> String {
+        let cleaned = rawValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+            .uppercased()
+
+        guard cleaned.count == 6 else {
+            return ""
         }
 
-        let red = Int(round(rgbColor.redComponent * 255))
-        let green = Int(round(rgbColor.greenComponent * 255))
-        let blue = Int(round(rgbColor.blueComponent * 255))
+        guard cleaned.allSatisfy({ character in
+            character.isHexDigit
+        }) else {
+            return ""
+        }
 
-        let hex = String(format: "#%02X%02X%02X", red, green, blue)
-        onChange?(hex)
+        return "#\(cleaned)"
     }
 }
 
 
 /// 自定义置顶颜色选择按钮。
-///
-/// 详细说明：
-/// - 点击后打开置顶 NSColorPanel；
-/// - 颜色实时写回 hexString；
-/// - onColorChanged 用于把当前颜色记录为“上次颜色”；
-/// - 连接区和断开区会分别记录自己的上次颜色。
 struct TopLevelColorPickerButton: View {
     let label: String
     @Binding var hexString: String
     let fallbackHex: String
-    let onColorChanged: ((String) -> Void)?
+    let title: String
+    let onApply: (String) -> Void
 
     private var currentColor: Color {
         Color(hexString: hexString, fallback: Color(hexString: fallbackHex))
@@ -294,12 +479,12 @@ struct TopLevelColorPickerButton: View {
 
     var body: some View {
         Button {
-            TopLevelColorPanelManager.shared.show(
+            ColorPickerWindowManager.shared.show(
+                title: title,
                 initialHex: hexString,
                 fallbackHex: fallbackHex
             ) { newHex in
-                hexString = newHex
-                onColorChanged?(newHex)
+                onApply(newHex)
             }
         } label: {
             HStack(spacing: 6) {
@@ -316,21 +501,6 @@ struct TopLevelColorPickerButton: View {
             }
         }
     }
-}
-// =========== newADD end ========
-
-
-// ======== newADD start======
-/// 根据字体名和字号构造 SwiftUI Font。
-func customSloganFont(fontName: String, fontSize: Double) -> Font {
-    let trimmedName = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
-    let size = ToastLayout.sloganFontSize(from: fontSize)
-
-    if trimmedName.isEmpty {
-        return .system(size: size, weight: .semibold)
-    }
-
-    return .custom(trimmedName, size: size)
 }
 // =========== newADD end ========
 
@@ -438,8 +608,6 @@ final class FontPickerWindowManager {
 
         panel.title = title
         panel.isReleasedWhenClosed = false
-
-        // 字体选择窗口提高到 modalPanel，避免被菜单栏窗口或其他窗口挡住。
         panel.level = .modalPanel
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
@@ -738,11 +906,6 @@ struct FontPickerPanelView: View {
 
 // ======== newADD start======
 /// 素材图片/GIF 缓存。
-///
-/// 详细说明：
-/// - 静态预览使用缓存，避免菜单界面重复从磁盘加载图片；
-/// - 真实弹窗播放 GIF 时使用 freshAnimatedImage，每次创建新的 NSImage；
-/// - 这样可以避免菜单预览和右上角弹窗共用同一个 GIF 动画状态，减少连接弹窗跳帧。
 final class MediaImageCache {
     static let shared = MediaImageCache()
 
@@ -1077,12 +1240,6 @@ struct AnimatedMediaView: NSViewRepresentable {
         return container
     }
 
-    /// 更新 NSImageView。
-    ///
-    /// 关键修复：
-    /// - shouldAnimate == true 时，不再复用缓存 NSImage，而是每次使用 freshAnimatedImage；
-    /// - 先关闭 animates、清空 image，再重新赋值，最后再打开 animates；
-    /// - 这样可以让 GIF 在右上角弹窗中尽量从新的动画状态开始播放，减少跳帧。
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let imageView = context.coordinator.imageView else {
             return
@@ -2324,14 +2481,15 @@ struct BluetoothMenuContentView: View {
     @AppStorage("connectedFontSize") private var connectedFontSizeRaw: Double = BluetoothThemeDefaults.connectedFontSize
     @AppStorage("disconnectedFontSize") private var disconnectedFontSizeRaw: Double = BluetoothThemeDefaults.disconnectedFontSize
 
-    // 连接区和断开区分别保存“上次应用字体”。
-    // 这样连接素材和断开素材不会互相覆盖。
     @AppStorage("lastConnectedToastFontName") private var lastConnectedToastFontName: String = ""
     @AppStorage("lastDisconnectedToastFontName") private var lastDisconnectedToastFontName: String = ""
+    @AppStorage("hasLastConnectedToastFontName") private var hasLastConnectedToastFontName: Bool = false
+    @AppStorage("hasLastDisconnectedToastFontName") private var hasLastDisconnectedToastFontName: Bool = false
 
-    // 连接区和断开区分别保存“上次应用颜色”。
     @AppStorage("lastConnectedToastColorHex") private var lastConnectedToastColorHex: String = ""
     @AppStorage("lastDisconnectedToastColorHex") private var lastDisconnectedToastColorHex: String = ""
+    @AppStorage("hasLastConnectedToastColorHex") private var hasLastConnectedToastColorHex: Bool = false
+    @AppStorage("hasLastDisconnectedToastColorHex") private var hasLastDisconnectedToastColorHex: Bool = false
 
     private var clampedRefreshIntervalMs: Int {
         max(100, min(refreshIntervalMs, 600000))
@@ -2565,8 +2723,8 @@ struct BluetoothMenuContentView: View {
                 Text("3. 设置区播放 GIF：只影响菜单里的素材预览；右上角连接/断开弹窗仍会正常播放 GIF。")
                 Text("4. 轻量弹窗渲染：开启后会减少毛玻璃和阴影效果，弹窗更流畅。")
                 Text("5. 连接素材/断开素材：可分别选择图片或 GIF，也可分别调整宽度、高度、缩放和中心偏移。")
-                Text("6. 字体：点击“选择字体...”会打开独立字体窗口；“系统默认”可恢复默认字体；“应用上次”可复用当前连接/断开类型最近一次选择的字体。")
-                Text("7. 颜色：点击“标题颜色”会打开置顶颜色面板；“应用上次”可复用当前连接/断开类型最近一次选择的颜色。")
+                Text("6. 字体：点击“选择字体...”会打开独立字体窗口；“系统默认”会切回默认；“应用上次”会恢复切换前字体。")
+                Text("7. 颜色：点击“标题颜色”会打开独立颜色窗口；“恢复系统默认”会切回默认；“应用上次”会恢复切换前颜色。")
                 Text("8. 数值输入：宽度、高度、缩放、中心 X、中心 Y 的输入框需要按 Enter 才会生效。")
             }
             .font(.caption2)
@@ -2725,13 +2883,6 @@ struct BluetoothMenuContentView: View {
         )
     }
 
-    /// 弹窗样式控制区。
-    ///
-    /// 详细说明：
-    /// - kind 用来区分连接素材和断开素材；
-    /// - 字体“应用上次”会分别读取连接区/断开区自己的上次字体；
-    /// - 颜色“应用上次”会分别读取连接区/断开区自己的上次颜色；
-    /// - 这样连接配置和断开配置互不覆盖。
     private func popupStyleControls(
         title: String,
         kind: ToastMediaKind,
@@ -2748,10 +2899,10 @@ struct BluetoothMenuContentView: View {
                     label: "标题颜色",
                     hexString: colorHex,
                     fallbackHex: fallbackHex,
-                    onColorChanged: { newHex in
-                        saveLastColorHex(newHex, for: kind)
-                    }
-                )
+                    title: "\(title)颜色"
+                ) { newHex in
+                    applyColorSelection(newHex, fallbackHex: fallbackHex, kind: kind, to: colorHex)
+                }
                 .frame(width: 118)
 
                 TextField("弹窗标语", text: slogan)
@@ -2797,7 +2948,7 @@ struct BluetoothMenuContentView: View {
                 }
 
                 Button("系统默认") {
-                    fontName.wrappedValue = ""
+                    applyFontSelection("", kind: kind, to: fontName)
                 }
 
                 Button("应用上次") {
@@ -2848,12 +2999,6 @@ struct BluetoothMenuContentView: View {
         )
     }
 
-    /// 打开独立字体选择窗口。
-    ///
-    /// 详细说明：
-    /// - kind 用来区分连接区和断开区；
-    /// - 连接区应用字体时，只保存到 lastConnectedToastFontName；
-    /// - 断开区应用字体时，只保存到 lastDisconnectedToastFontName。
     private func openFontPicker(
         title: String,
         kind: ToastMediaKind,
@@ -2871,124 +3016,162 @@ struct BluetoothMenuContentView: View {
             previewText: preview,
             tintColor: tint
         ) { selectedFontName in
-            let trimmedSelectedFontName = selectedFontName.trimmingCharacters(in: .whitespacesAndNewlines)
+            applyFontSelection(selectedFontName, kind: kind, to: fontName)
+        }
+    }
 
-            fontName.wrappedValue = trimmedSelectedFontName
+    private func normalizedFontName(_ rawValue: String) -> String {
+        rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
-            if !trimmedSelectedFontName.isEmpty {
-                saveLastFontName(trimmedSelectedFontName, for: kind)
+    private func applyFontSelection(_ newFontName: String, kind: ToastMediaKind, to fontName: Binding<String>) {
+        let current = normalizedFontName(fontName.wrappedValue)
+        let next = normalizedFontName(newFontName)
+
+        guard current != next else {
+            return
+        }
+
+        saveLastFontName(current, for: kind)
+        fontName.wrappedValue = next
+    }
+
+    private func saveLastFontName(_ fontName: String, for kind: ToastMediaKind) {
+        let normalized = normalizedFontName(fontName)
+
+        switch kind {
+        case .connect:
+            lastConnectedToastFontName = normalized
+            hasLastConnectedToastFontName = true
+
+        case .disconnect:
+            lastDisconnectedToastFontName = normalized
+            hasLastDisconnectedToastFontName = true
+        }
+    }
+
+    private func lastFontName(for kind: ToastMediaKind) -> String? {
+        switch kind {
+        case .connect:
+            if hasLastConnectedToastFontName || !lastConnectedToastFontName.isEmpty {
+                return normalizedFontName(lastConnectedToastFontName)
+            }
+
+        case .disconnect:
+            if hasLastDisconnectedToastFontName || !lastDisconnectedToastFontName.isEmpty {
+                return normalizedFontName(lastDisconnectedToastFontName)
             }
         }
+
+        return nil
     }
 
-    /// 保存指定类型的上次字体。
-    private func saveLastFontName(_ fontName: String, for kind: ToastMediaKind) {
-        let trimmedFontName = fontName.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedFontName.isEmpty else {
-            return
-        }
-
-        switch kind {
-        case .connect:
-            lastConnectedToastFontName = trimmedFontName
-
-        case .disconnect:
-            lastDisconnectedToastFontName = trimmedFontName
-        }
-    }
-
-    /// 读取指定类型的上次字体。
-    private func lastFontName(for kind: ToastMediaKind) -> String {
-        switch kind {
-        case .connect:
-            return lastConnectedToastFontName.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        case .disconnect:
-            return lastDisconnectedToastFontName.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    /// 判断当前是否可以使用“应用上次字体”。
     private func canApplyLastFont(kind: ToastMediaKind, currentFontName: String) -> Bool {
-        let trimmedLastFontName = lastFontName(for: kind)
-        let trimmedCurrentFontName = currentFontName.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedLastFontName.isEmpty else {
+        guard let previous = lastFontName(for: kind) else {
             return false
         }
 
-        return trimmedLastFontName != trimmedCurrentFontName
+        return previous != normalizedFontName(currentFontName)
     }
 
-    /// 把当前类型最近一次应用过的字体应用到当前配置项。
     private func applyLastFont(kind: ToastMediaKind, to fontName: Binding<String>) {
-        let trimmedLastFontName = lastFontName(for: kind)
-
-        guard !trimmedLastFontName.isEmpty else {
+        guard let previous = lastFontName(for: kind) else {
             return
         }
 
-        fontName.wrappedValue = trimmedLastFontName
+        let current = normalizedFontName(fontName.wrappedValue)
+
+        guard previous != current else {
+            return
+        }
+
+        saveLastFontName(current, for: kind)
+        fontName.wrappedValue = previous
     }
 
-    /// 保存指定类型的上次颜色。
+    private func applyColorSelection(
+        _ newColorHex: String,
+        fallbackHex: String,
+        kind: ToastMediaKind,
+        to colorHex: Binding<String>
+    ) {
+        let current = normalizedHexString(colorHex.wrappedValue)
+        let fallback = normalizedHexString(fallbackHex)
+        let next = normalizedHexString(newColorHex).isEmpty ? fallback : normalizedHexString(newColorHex)
+
+        guard !next.isEmpty else {
+            return
+        }
+
+        guard current != next else {
+            return
+        }
+
+        saveLastColorHex(current.isEmpty ? fallback : current, for: kind)
+        colorHex.wrappedValue = next
+    }
+
     private func saveLastColorHex(_ colorHex: String, for kind: ToastMediaKind) {
-        let trimmedColorHex = normalizedHexString(colorHex)
+        let normalized = normalizedHexString(colorHex)
 
-        guard !trimmedColorHex.isEmpty else {
+        guard !normalized.isEmpty else {
             return
         }
 
         switch kind {
         case .connect:
-            lastConnectedToastColorHex = trimmedColorHex
+            lastConnectedToastColorHex = normalized
+            hasLastConnectedToastColorHex = true
 
         case .disconnect:
-            lastDisconnectedToastColorHex = trimmedColorHex
+            lastDisconnectedToastColorHex = normalized
+            hasLastDisconnectedToastColorHex = true
         }
     }
 
-    /// 读取指定类型的上次颜色。
-    private func lastColorHex(for kind: ToastMediaKind) -> String {
+    private func lastColorHex(for kind: ToastMediaKind) -> String? {
         switch kind {
         case .connect:
-            return normalizedHexString(lastConnectedToastColorHex)
+            let normalized = normalizedHexString(lastConnectedToastColorHex)
+
+            if hasLastConnectedToastColorHex || !normalized.isEmpty {
+                return normalized.isEmpty ? nil : normalized
+            }
 
         case .disconnect:
-            return normalizedHexString(lastDisconnectedToastColorHex)
+            let normalized = normalizedHexString(lastDisconnectedToastColorHex)
+
+            if hasLastDisconnectedToastColorHex || !normalized.isEmpty {
+                return normalized.isEmpty ? nil : normalized
+            }
         }
+
+        return nil
     }
 
-    /// 判断当前是否可以使用“应用上次颜色”。
     private func canApplyLastColor(kind: ToastMediaKind, currentHex: String) -> Bool {
-        let trimmedLastHex = lastColorHex(for: kind)
-        let trimmedCurrentHex = normalizedHexString(currentHex)
-
-        guard !trimmedLastHex.isEmpty else {
+        guard let previous = lastColorHex(for: kind) else {
             return false
         }
 
-        return trimmedLastHex != trimmedCurrentHex
+        return previous != normalizedHexString(currentHex)
     }
 
-    /// 把当前类型最近一次应用过的颜色应用到当前配置项。
     private func applyLastColor(kind: ToastMediaKind, to colorHex: Binding<String>) {
-        let trimmedLastHex = lastColorHex(for: kind)
-
-        guard !trimmedLastHex.isEmpty else {
+        guard let previous = lastColorHex(for: kind) else {
             return
         }
 
-        colorHex.wrappedValue = trimmedLastHex
+        let current = normalizedHexString(colorHex.wrappedValue)
+
+        guard previous != current else {
+            return
+        }
+
+        saveLastColorHex(current, for: kind)
+        colorHex.wrappedValue = previous
     }
 
-    /// 标准化颜色字符串。
-    ///
-    /// 详细说明：
-    /// - 支持用户历史数据里可能存在的小写 hex；
-    /// - 统一转成 #RRGGBB；
-    /// - 非法格式返回空字符串。
     private func normalizedHexString(_ rawValue: String) -> String {
         let cleaned = rawValue
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3006,17 +3189,6 @@ struct BluetoothMenuContentView: View {
         }
 
         return "#\(cleaned)"
-    }
-
-    private func colorBinding(hex: Binding<String>, fallbackHex: String) -> Binding<Color> {
-        Binding<Color>(
-            get: {
-                Color(hexString: hex.wrappedValue, fallback: Color(hexString: fallbackHex))
-            },
-            set: { newColor in
-                hex.wrappedValue = newColor.toHexString(defaultHex: fallbackHex)
-            }
-        )
     }
 
     private func sliderInputRow(
