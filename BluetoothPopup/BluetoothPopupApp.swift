@@ -11,9 +11,13 @@
 //  5. 运行后，在 macOS 顶部菜单栏右侧查看蓝牙图标。
 //  6. 菜单中可开启/关闭自动刷新，并设置刷新间隔，单位为 ms。
 //  7. 刷新间隔最低 100ms，Stepper 每次加减 100ms。
-//  8. 菜单中可选择自定义图片/GIF 作为连接/断开弹窗素材。
-//  9. 菜单中可分别调节弹窗素材区域宽度和高度。
-//  10. 检测到设备连接时，弹窗用绿色标识；检测到设备断开时，弹窗用红色标识。
+//  8. 菜单中可分别选择“连接弹窗素材”和“断开弹窗素材”。
+//  9. 连接素材和断开素材可分别调节宽度、高度和缩放因子。
+//  10. 宽度、高度、缩放支持滑块调节，也支持数字输入。
+//  11. 宽高表示素材画布大小；缩放因子表示素材在画布内部的显示倍率。
+//  12. 缩放因子小于 1 时，素材缩小，周围保留透明区域。
+//  13. 缩放因子大于 1 时，素材放大，超出画布部分会被裁切。
+//  14. 检测到设备连接时，弹窗用绿色标识并显示连接素材；检测到设备断开时，弹窗用红色标识并显示断开素材。
 //
 
 import SwiftUI
@@ -82,16 +86,20 @@ final class FloatingToastModel: ObservableObject {
 
 
 // ======== newADD start======
-/// 统一管理弹窗尺寸。
+/// 统一管理弹窗素材尺寸、缩放因子与弹窗尺寸。
 struct ToastLayout {
     static let defaultMediaWidth: Double = 132
     static let defaultMediaHeight: Double = 104
+    static let defaultMediaScale: Double = 1.0
 
     static let minMediaWidth: Double = 56
     static let maxMediaWidth: Double = 220
 
     static let minMediaHeight: Double = 56
     static let maxMediaHeight: Double = 180
+
+    static let minMediaScale: Double = 0.2
+    static let maxMediaScale: Double = 2.5
 
     static let textWidth: CGFloat = 188
 
@@ -103,6 +111,11 @@ struct ToastLayout {
     static func mediaHeight(from rawValue: Double) -> CGFloat {
         let value = rawValue == 0 ? defaultMediaHeight : rawValue
         return CGFloat(max(minMediaHeight, min(value, maxMediaHeight)))
+    }
+
+    static func mediaScale(from rawValue: Double) -> CGFloat {
+        let value = rawValue == 0 ? defaultMediaScale : rawValue
+        return CGFloat(max(minMediaScale, min(value, maxMediaScale)))
     }
 
     static func toastWidth(from rawMediaWidth: Double) -> CGFloat {
@@ -129,36 +142,80 @@ final class FloatingToastWindowManager {
 
     private init() {}
 
-    private var toastMediaWidthRaw: Double {
-        let value = UserDefaults.standard.double(forKey: "toastMediaWidth")
-        return value == 0 ? ToastLayout.defaultMediaWidth : value
+    private func storedDouble(
+        forKey key: String,
+        fallbackKey: String? = nil,
+        defaultValue: Double
+    ) -> Double {
+        let defaults = UserDefaults.standard
+
+        if let number = defaults.object(forKey: key) as? NSNumber {
+            return number.doubleValue
+        }
+
+        if let fallbackKey,
+           let number = defaults.object(forKey: fallbackKey) as? NSNumber {
+            return number.doubleValue
+        }
+
+        return defaultValue
     }
 
-    private var toastMediaHeightRaw: Double {
-        let value = UserDefaults.standard.double(forKey: "toastMediaHeight")
-        return value == 0 ? ToastLayout.defaultMediaHeight : value
+    private func mediaWidthRaw(for event: BluetoothDeviceEvent) -> Double {
+        if event.isConnected {
+            return storedDouble(
+                forKey: "toastConnectMediaWidth",
+                fallbackKey: "toastMediaWidth",
+                defaultValue: ToastLayout.defaultMediaWidth
+            )
+        } else {
+            return storedDouble(
+                forKey: "toastDisconnectMediaWidth",
+                fallbackKey: "toastMediaWidth",
+                defaultValue: ToastLayout.defaultMediaWidth
+            )
+        }
     }
 
-    private var toastWidth: CGFloat {
-        ToastLayout.toastWidth(from: toastMediaWidthRaw)
+    private func mediaHeightRaw(for event: BluetoothDeviceEvent) -> Double {
+        if event.isConnected {
+            return storedDouble(
+                forKey: "toastConnectMediaHeight",
+                fallbackKey: "toastMediaHeight",
+                defaultValue: ToastLayout.defaultMediaHeight
+            )
+        } else {
+            return storedDouble(
+                forKey: "toastDisconnectMediaHeight",
+                fallbackKey: "toastMediaHeight",
+                defaultValue: ToastLayout.defaultMediaHeight
+            )
+        }
     }
 
-    private var toastHeight: CGFloat {
-        ToastLayout.toastHeight(from: toastMediaHeightRaw)
+    private func toastWidth(for event: BluetoothDeviceEvent) -> CGFloat {
+        ToastLayout.toastWidth(from: mediaWidthRaw(for: event))
+    }
+
+    private func toastHeight(for event: BluetoothDeviceEvent) -> CGFloat {
+        ToastLayout.toastHeight(from: mediaHeightRaw(for: event))
     }
 
     func show(event: BluetoothDeviceEvent) {
         DispatchQueue.main.async {
             self.hideWorkItem?.cancel()
 
+            let width = self.toastWidth(for: event)
+            let height = self.toastHeight(for: event)
+
             if let model = self.model, let panel = self.panel {
                 model.event = event
 
                 panel.setContentSize(
-                    NSSize(width: self.toastWidth, height: self.toastHeight)
+                    NSSize(width: width, height: height)
                 )
 
-                self.position(panel: panel)
+                self.position(panel: panel, event: event)
                 panel.orderFrontRegardless()
 
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.88, blendDuration: 0.08)) {
@@ -175,8 +232,8 @@ final class FloatingToastWindowManager {
                 contentRect: NSRect(
                     x: 0,
                     y: 0,
-                    width: self.toastWidth,
-                    height: self.toastHeight
+                    width: width,
+                    height: height
                 ),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
@@ -194,7 +251,7 @@ final class FloatingToastWindowManager {
             self.model = model
             self.panel = panel
 
-            self.position(panel: panel)
+            self.position(panel: panel, event: event)
             panel.orderFrontRegardless()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
@@ -207,19 +264,21 @@ final class FloatingToastWindowManager {
         }
     }
 
-    private func position(panel: NSPanel) {
+    private func position(panel: NSPanel, event: BluetoothDeviceEvent) {
         guard let screen = NSScreen.main else {
             return
         }
 
         let margin: CGFloat = 14
         let frame = screen.visibleFrame
+        let width = toastWidth(for: event)
+        let height = toastHeight(for: event)
 
-        let x = frame.maxX - toastWidth - margin
-        let y = frame.maxY - toastHeight - margin
+        let x = frame.maxX - width - margin
+        let y = frame.maxY - height - margin
 
         panel.setFrame(
-            NSRect(x: x, y: y, width: toastWidth, height: toastHeight),
+            NSRect(x: x, y: y, width: width, height: height),
             display: true
         )
     }
@@ -320,6 +379,70 @@ struct AnimatedMediaView: NSViewRepresentable {
 
 
 // ======== newADD start======
+/// 在固定素材画布中显示图片/GIF，并应用缩放因子。
+struct ScaledMediaCanvasView: View {
+    let filePath: String
+    let hasMedia: Bool
+    let tint: Color
+    let widthRaw: Double
+    let heightRaw: Double
+    let scaleRaw: Double
+    let placeholderSystemImage: String
+
+    private var canvasWidth: CGFloat {
+        ToastLayout.mediaWidth(from: widthRaw)
+    }
+
+    private var canvasHeight: CGFloat {
+        ToastLayout.mediaHeight(from: heightRaw)
+    }
+
+    private var scale: CGFloat {
+        ToastLayout.mediaScale(from: scaleRaw)
+    }
+
+    private var cornerRadius: CGFloat {
+        min(canvasWidth, canvasHeight) * 0.18
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+
+            if hasMedia {
+                AnimatedMediaView(filePath: filePath)
+                    .frame(width: canvasWidth, height: canvasHeight)
+                    .scaleEffect(scale, anchor: .center)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: max(10, cornerRadius), style: .continuous)
+                        .fill(tint.opacity(0.10))
+
+                    Image(systemName: placeholderSystemImage)
+                        .font(.system(size: max(16, min(canvasWidth, canvasHeight) * 0.32), weight: .medium))
+                        .foregroundStyle(tint.opacity(0.75))
+                }
+                .frame(width: canvasWidth, height: canvasHeight)
+                .scaleEffect(scale, anchor: .center)
+            }
+        }
+        .frame(width: canvasWidth, height: canvasHeight)
+        .clipShape(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(tint.opacity(0.35), lineWidth: 1.2)
+        )
+        .contentShape(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        )
+    }
+}
+// =========== newADD end ========
+
+
+// ======== newADD start======
 /// 默认动画图标。
 struct DefaultToastAnimatedIconView: View {
     let event: BluetoothDeviceEvent
@@ -357,15 +480,25 @@ struct DefaultToastAnimatedIconView: View {
 struct FloatingToastView: View {
     @ObservedObject var model: FloatingToastModel
 
-    @AppStorage("toastMediaWidth") private var toastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
-    @AppStorage("toastMediaHeight") private var toastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastConnectMediaWidth") private var toastConnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastConnectMediaHeight") private var toastConnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastDisconnectMediaWidth") private var toastDisconnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastDisconnectMediaHeight") private var toastDisconnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+
+    private var currentMediaWidthRaw: Double {
+        model.event.isConnected ? toastConnectMediaWidthRaw : toastDisconnectMediaWidthRaw
+    }
+
+    private var currentMediaHeightRaw: Double {
+        model.event.isConnected ? toastConnectMediaHeightRaw : toastDisconnectMediaHeightRaw
+    }
 
     private var toastWidth: CGFloat {
-        ToastLayout.toastWidth(from: toastMediaWidthRaw)
+        ToastLayout.toastWidth(from: currentMediaWidthRaw)
     }
 
     private var toastHeight: CGFloat {
-        ToastLayout.toastHeight(from: toastMediaHeightRaw)
+        ToastLayout.toastHeight(from: currentMediaHeightRaw)
     }
 
     var body: some View {
@@ -390,28 +523,43 @@ struct FloatingToastView: View {
 struct FloatingToastCardView: View {
     let event: BluetoothDeviceEvent
 
-    @AppStorage("toastMediaPath") private var toastMediaPath: String = ""
-    @AppStorage("toastMediaWidth") private var toastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
-    @AppStorage("toastMediaHeight") private var toastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastConnectMediaPath") private var toastConnectMediaPath: String = ""
+    @AppStorage("toastDisconnectMediaPath") private var toastDisconnectMediaPath: String = ""
 
-    private var mediaWidth: CGFloat {
-        ToastLayout.mediaWidth(from: toastMediaWidthRaw)
+    @AppStorage("toastConnectMediaWidth") private var toastConnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastConnectMediaHeight") private var toastConnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastConnectMediaScale") private var toastConnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+
+    @AppStorage("toastDisconnectMediaWidth") private var toastDisconnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastDisconnectMediaHeight") private var toastDisconnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastDisconnectMediaScale") private var toastDisconnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+
+    private var currentMediaPath: String {
+        event.isConnected ? toastConnectMediaPath : toastDisconnectMediaPath
     }
 
-    private var mediaHeight: CGFloat {
-        ToastLayout.mediaHeight(from: toastMediaHeightRaw)
+    private var currentMediaWidthRaw: Double {
+        event.isConnected ? toastConnectMediaWidthRaw : toastDisconnectMediaWidthRaw
+    }
+
+    private var currentMediaHeightRaw: Double {
+        event.isConnected ? toastConnectMediaHeightRaw : toastDisconnectMediaHeightRaw
+    }
+
+    private var currentMediaScaleRaw: Double {
+        event.isConnected ? toastConnectMediaScaleRaw : toastDisconnectMediaScaleRaw
     }
 
     private var toastWidth: CGFloat {
-        ToastLayout.toastWidth(from: toastMediaWidthRaw)
+        ToastLayout.toastWidth(from: currentMediaWidthRaw)
     }
 
     private var toastHeight: CGFloat {
-        ToastLayout.toastHeight(from: toastMediaHeightRaw)
+        ToastLayout.toastHeight(from: currentMediaHeightRaw)
     }
 
     private var hasCustomMedia: Bool {
-        !toastMediaPath.isEmpty && FileManager.default.fileExists(atPath: toastMediaPath)
+        !currentMediaPath.isEmpty && FileManager.default.fileExists(atPath: currentMediaPath)
     }
 
     var body: some View {
@@ -461,16 +609,21 @@ struct FloatingToastCardView: View {
     private var mediaView: some View {
         Group {
             if hasCustomMedia {
-                AnimatedMediaView(filePath: toastMediaPath)
-                    .frame(width: mediaWidth, height: mediaHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: min(mediaWidth, mediaHeight) * 0.18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: min(mediaWidth, mediaHeight) * 0.18, style: .continuous)
-                            .strokeBorder(event.tintColor.opacity(0.35), lineWidth: 1.2)
-                    )
+                ScaledMediaCanvasView(
+                    filePath: currentMediaPath,
+                    hasMedia: true,
+                    tint: event.tintColor,
+                    widthRaw: currentMediaWidthRaw,
+                    heightRaw: currentMediaHeightRaw,
+                    scaleRaw: currentMediaScaleRaw,
+                    placeholderSystemImage: "photo"
+                )
             } else {
                 DefaultToastAnimatedIconView(event: event)
-                    .frame(width: mediaWidth, height: mediaHeight)
+                    .frame(
+                        width: ToastLayout.mediaWidth(from: currentMediaWidthRaw),
+                        height: ToastLayout.mediaHeight(from: currentMediaHeightRaw)
+                    )
             }
         }
     }
@@ -503,23 +656,9 @@ final class BluetoothMonitor: ObservableObject {
         GCController.stopWirelessControllerDiscovery()
     }
 
-    /// 根据用户设置应用自动刷新策略。
-    ///
-    /// 关键修复：
-    /// 1. 最低刷新间隔为 100ms；
-    /// 2. UI 输入单位是 ms；
-    /// 3. Timer 需要秒，因此这里必须除以 1000.0。
     func applyAutoRefreshSettings(isEnabled: Bool, intervalMs: Int) {
         let clampedIntervalMs = max(100, min(intervalMs, 600000))
-
-        // ======== newADD start======
-        // Timer(timeInterval:) 的单位是秒。
-        // 用户界面输入的是毫秒，所以必须除以 1000.0。
-        // 例如：
-        // 100ms  -> 0.1s
-        // 1000ms -> 1.0s
         let interval = TimeInterval(clampedIntervalMs) / 1000.0
-        // =========== newADD end ========
 
         if !isEnabled {
             stopAutoRefresh()
@@ -1134,16 +1273,32 @@ struct BluetoothMenuContentView: View {
 
     @AppStorage("autoRefreshEnabled") private var autoRefreshEnabled: Bool = true
     @AppStorage("refreshIntervalMs") private var refreshIntervalMs: Int = 1000
-    @AppStorage("toastMediaPath") private var toastMediaPath: String = ""
-    @AppStorage("toastMediaWidth") private var toastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
-    @AppStorage("toastMediaHeight") private var toastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+
+    @AppStorage("toastMediaPath") private var legacyToastMediaPath: String = ""
+    @AppStorage("toastMediaWidth") private var legacyToastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastMediaHeight") private var legacyToastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+
+    @AppStorage("toastConnectMediaPath") private var toastConnectMediaPath: String = ""
+    @AppStorage("toastDisconnectMediaPath") private var toastDisconnectMediaPath: String = ""
+
+    @AppStorage("toastConnectMediaWidth") private var toastConnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastConnectMediaHeight") private var toastConnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastConnectMediaScale") private var toastConnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
+
+    @AppStorage("toastDisconnectMediaWidth") private var toastDisconnectMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
+    @AppStorage("toastDisconnectMediaHeight") private var toastDisconnectMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
+    @AppStorage("toastDisconnectMediaScale") private var toastDisconnectMediaScaleRaw: Double = ToastLayout.defaultMediaScale
 
     private var clampedRefreshIntervalMs: Int {
         max(100, min(refreshIntervalMs, 600000))
     }
 
-    private var hasToastMedia: Bool {
-        !toastMediaPath.isEmpty && FileManager.default.fileExists(atPath: toastMediaPath)
+    private var hasConnectMedia: Bool {
+        !toastConnectMediaPath.isEmpty && FileManager.default.fileExists(atPath: toastConnectMediaPath)
+    }
+
+    private var hasDisconnectMedia: Bool {
+        !toastDisconnectMediaPath.isEmpty && FileManager.default.fileExists(atPath: toastDisconnectMediaPath)
     }
 
     var body: some View {
@@ -1163,11 +1318,13 @@ struct BluetoothMenuContentView: View {
             footerView
         }
         .padding(12)
-        .frame(width: 420, height: 550)
+        .frame(width: 500, height: 760)
         .background(.regularMaterial)
         .onAppear {
+            migrateLegacyToastMediaIfNeeded()
+            migrateLegacyMediaSizeIfNeeded()
             normalizeRefreshIntervalIfNeeded()
-            normalizeToastMediaSizeIfNeeded()
+            normalizeToastMediaSettingsIfNeeded()
 
             monitor.applyAutoRefreshSettings(
                 isEnabled: autoRefreshEnabled,
@@ -1186,12 +1343,6 @@ struct BluetoothMenuContentView: View {
                 isEnabled: autoRefreshEnabled,
                 intervalMs: clampedRefreshIntervalMs
             )
-        }
-        .onChange(of: toastMediaWidthRaw) { _ in
-            normalizeToastMediaSizeIfNeeded()
-        }
-        .onChange(of: toastMediaHeightRaw) { _ in
-            normalizeToastMediaSizeIfNeeded()
         }
     }
 
@@ -1232,7 +1383,7 @@ struct BluetoothMenuContentView: View {
     }
 
     private var settingsView: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Toggle("自动刷新", isOn: $autoRefreshEnabled)
 
@@ -1246,76 +1397,33 @@ struct BluetoothMenuContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                // ======== newADD start======
-                // 最低 100ms，最高 600000ms，每次点击 + / - 变化 100ms。
                 Stepper("", value: $refreshIntervalMs, in: 100...600000, step: 100)
                     .labelsHidden()
-                // =========== newADD end ========
             }
 
-            HStack(spacing: 8) {
-                Text("弹窗素材")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            mediaEditorBlock(
+                title: "连接素材",
+                kind: .connect,
+                path: toastConnectMediaPath,
+                hasMedia: hasConnectMedia,
+                tint: .green,
+                width: $toastConnectMediaWidthRaw,
+                height: $toastConnectMediaHeightRaw,
+                scale: $toastConnectMediaScaleRaw
+            )
 
-                if hasToastMedia {
-                    ToastMediaPreviewView(filePath: toastMediaPath)
-                        .frame(width: 30, height: 30)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                } else {
-                    Image(systemName: "sparkles")
-                        .frame(width: 30, height: 30)
-                        .foregroundStyle(.secondary)
-                }
+            mediaEditorBlock(
+                title: "断开素材",
+                kind: .disconnect,
+                path: toastDisconnectMediaPath,
+                hasMedia: hasDisconnectMedia,
+                tint: .red,
+                width: $toastDisconnectMediaWidthRaw,
+                height: $toastDisconnectMediaHeightRaw,
+                scale: $toastDisconnectMediaScaleRaw
+            )
 
-                Button(hasToastMedia ? "更换图片/GIF" : "选择图片/GIF") {
-                    selectToastMedia()
-                }
-
-                if hasToastMedia {
-                    Button("清除") {
-                        clearToastMedia()
-                    }
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                Text("素材宽度")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: $toastMediaWidthRaw,
-                    in: ToastLayout.minMediaWidth...ToastLayout.maxMediaWidth,
-                    step: 2
-                )
-
-                Text("\(Int(ToastLayout.mediaWidth(from: toastMediaWidthRaw))) px")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 54, alignment: .trailing)
-            }
-
-            HStack(spacing: 8) {
-                Text("素材高度")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: $toastMediaHeightRaw,
-                    in: ToastLayout.minMediaHeight...ToastLayout.maxMediaHeight,
-                    step: 2
-                )
-
-                Text("\(Int(ToastLayout.mediaHeight(from: toastMediaHeightRaw))) px")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 54, alignment: .trailing)
-            }
-
-            Text("图片/GIF 会完整显示、不裁切；刷新最低 100ms，但 system_profiler 本身较慢，实际检测速度可能受系统命令耗时限制。")
+            Text("宽高是素材画布大小；缩放因子控制素材在画布内的显示倍率。缩小时周围保留透明区域，放大时超出画布部分会被裁切。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -1329,6 +1437,169 @@ struct BluetoothMenuContentView: View {
                 .strokeBorder(.quaternary, lineWidth: 1)
         )
     }
+
+    private func mediaEditorBlock(
+        title: String,
+        kind: ToastMediaKind,
+        path: String,
+        hasMedia: Bool,
+        tint: Color,
+        width: Binding<Double>,
+        height: Binding<Double>,
+        scale: Binding<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 7, height: 7)
+
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button(hasMedia ? "更换图片/GIF" : "选择图片/GIF") {
+                    selectToastMedia(kind: kind)
+                }
+
+                if hasMedia {
+                    Button("清除") {
+                        clearToastMedia(kind: kind)
+                    }
+                }
+            }
+
+            HStack(alignment: .center, spacing: 12) {
+                ScaledMediaCanvasView(
+                    filePath: path,
+                    hasMedia: hasMedia,
+                    tint: tint,
+                    widthRaw: width.wrappedValue,
+                    heightRaw: height.wrappedValue,
+                    scaleRaw: scale.wrappedValue,
+                    placeholderSystemImage: "photo"
+                )
+                .layoutPriority(1)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    sliderInputRow(
+                        title: "宽度",
+                        value: width,
+                        range: ToastLayout.minMediaWidth...ToastLayout.maxMediaWidth,
+                        step: 2,
+                        fractionDigits: 0,
+                        suffix: "px"
+                    )
+
+                    sliderInputRow(
+                        title: "高度",
+                        value: height,
+                        range: ToastLayout.minMediaHeight...ToastLayout.maxMediaHeight,
+                        step: 2,
+                        fractionDigits: 0,
+                        suffix: "px"
+                    )
+
+                    sliderInputRow(
+                        title: "缩放",
+                        value: scale,
+                        range: ToastLayout.minMediaScale...ToastLayout.maxMediaScale,
+                        step: 0.05,
+                        fractionDigits: 2,
+                        suffix: "x"
+                    )
+
+                    Text("可拖动滑块，也可直接输入数值")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.ultraThinMaterial)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(tint.opacity(0.18), lineWidth: 1)
+        )
+    }
+
+    // ======== newADD start======
+    /// 同时提供滑块和数字输入框的一行设置控件。
+    ///
+    /// 详细说明：
+    /// - value 是外部传入的 @AppStorage 绑定；
+    /// - clampedValue 会在用户输入时自动限制范围；
+    /// - Slider 和 TextField 共用同一个绑定，因此两者会同步更新；
+    /// - fractionDigits 控制输入框的小数位数，宽高为 0，缩放为 2。
+    private func sliderInputRow(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        fractionDigits: Int,
+        suffix: String
+    ) -> some View {
+        let clampedValue = Binding<Double>(
+            get: {
+                max(range.lowerBound, min(value.wrappedValue, range.upperBound))
+            },
+            set: { newValue in
+                value.wrappedValue = max(range.lowerBound, min(newValue, range.upperBound))
+            }
+        )
+
+        return HStack(spacing: 8) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 32, alignment: .leading)
+
+            Slider(value: clampedValue, in: range, step: step)
+                .frame(minWidth: 130)
+                .controlSize(.regular)
+
+            TextField(
+                "",
+                value: clampedValue,
+                formatter: numberFormatter(fractionDigits: fractionDigits)
+            )
+            .textFieldStyle(.roundedBorder)
+            .font(.caption)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .frame(width: fractionDigits == 0 ? 58 : 62)
+
+            Text(suffix)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 20, alignment: .leading)
+        }
+    }
+
+    /// 创建数字输入框使用的 NumberFormatter。
+    ///
+    /// 详细说明：
+    /// - 宽度和高度不保留小数；
+    /// - 缩放保留最多两位小数；
+    /// - 不使用分组分隔符，避免输入 1,000 这类格式造成解析歧义。
+    private func numberFormatter(fractionDigits: Int) -> NumberFormatter {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = fractionDigits
+        formatter.allowsFloats = fractionDigits > 0
+        return formatter
+    }
+    // =========== newADD end ========
 
     private var deviceListView: some View {
         Group {
@@ -1384,9 +1655,32 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    private func selectToastMedia() {
+    private enum ToastMediaKind {
+        case connect
+        case disconnect
+
+        var filePrefix: String {
+            switch self {
+            case .connect:
+                return "toast_connect_media"
+            case .disconnect:
+                return "toast_disconnect_media"
+            }
+        }
+
+        var panelTitle: String {
+            switch self {
+            case .connect:
+                return "选择连接弹窗图片或 GIF"
+            case .disconnect:
+                return "选择断开弹窗图片或 GIF"
+            }
+        }
+    }
+
+    private func selectToastMedia(kind: ToastMediaKind) {
         let panel = NSOpenPanel()
-        panel.title = "选择弹窗图片或 GIF"
+        panel.title = kind.panelTitle
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -1402,7 +1696,7 @@ struct BluetoothMenuContentView: View {
             let fileManager = FileManager.default
             let appSupportURL = try appSupportDirectoryURL()
             let fileExtension = sourceURL.pathExtension.isEmpty ? "image" : sourceURL.pathExtension
-            let destinationURL = appSupportURL.appendingPathComponent("toast_media.\(fileExtension)")
+            let destinationURL = appSupportURL.appendingPathComponent("\(kind.filePrefix).\(fileExtension)")
 
             if fileManager.fileExists(atPath: destinationURL.path) {
                 try fileManager.removeItem(at: destinationURL)
@@ -1410,18 +1704,32 @@ struct BluetoothMenuContentView: View {
 
             try fileManager.copyItem(at: sourceURL, to: destinationURL)
 
-            toastMediaPath = destinationURL.path
+            switch kind {
+            case .connect:
+                toastConnectMediaPath = destinationURL.path
+            case .disconnect:
+                toastDisconnectMediaPath = destinationURL.path
+            }
         } catch {
             print("选择弹窗素材失败：\(error)")
         }
     }
 
-    private func clearToastMedia() {
-        if !toastMediaPath.isEmpty {
-            try? FileManager.default.removeItem(atPath: toastMediaPath)
+    private func clearToastMedia(kind: ToastMediaKind) {
+        let path: String
+
+        switch kind {
+        case .connect:
+            path = toastConnectMediaPath
+            toastConnectMediaPath = ""
+        case .disconnect:
+            path = toastDisconnectMediaPath
+            toastDisconnectMediaPath = ""
         }
 
-        toastMediaPath = ""
+        if !path.isEmpty {
+            try? FileManager.default.removeItem(atPath: path)
+        }
     }
 
     private func appSupportDirectoryURL() throws -> URL {
@@ -1443,41 +1751,95 @@ struct BluetoothMenuContentView: View {
         return appURL
     }
 
+    private func migrateLegacyToastMediaIfNeeded() {
+        guard !legacyToastMediaPath.isEmpty else {
+            return
+        }
+
+        guard FileManager.default.fileExists(atPath: legacyToastMediaPath) else {
+            legacyToastMediaPath = ""
+            return
+        }
+
+        if toastConnectMediaPath.isEmpty {
+            toastConnectMediaPath = legacyToastMediaPath
+        }
+
+        if toastDisconnectMediaPath.isEmpty {
+            toastDisconnectMediaPath = legacyToastMediaPath
+        }
+    }
+
+    private func storedDoubleExists(forKey key: String) -> Bool {
+        UserDefaults.standard.object(forKey: key) != nil
+    }
+
+    private func migrateLegacyMediaSizeIfNeeded() {
+        if !storedDoubleExists(forKey: "toastConnectMediaWidth") {
+            toastConnectMediaWidthRaw = legacyToastMediaWidthRaw
+        }
+
+        if !storedDoubleExists(forKey: "toastConnectMediaHeight") {
+            toastConnectMediaHeightRaw = legacyToastMediaHeightRaw
+        }
+
+        if !storedDoubleExists(forKey: "toastDisconnectMediaWidth") {
+            toastDisconnectMediaWidthRaw = legacyToastMediaWidthRaw
+        }
+
+        if !storedDoubleExists(forKey: "toastDisconnectMediaHeight") {
+            toastDisconnectMediaHeightRaw = legacyToastMediaHeightRaw
+        }
+
+        if !storedDoubleExists(forKey: "toastConnectMediaScale") {
+            toastConnectMediaScaleRaw = ToastLayout.defaultMediaScale
+        }
+
+        if !storedDoubleExists(forKey: "toastDisconnectMediaScale") {
+            toastDisconnectMediaScaleRaw = ToastLayout.defaultMediaScale
+        }
+    }
+
     private func normalizeRefreshIntervalIfNeeded() {
-        // ======== newADD start======
-        // 最低 100ms，最高 600000ms。
         let normalizedValue = max(100, min(refreshIntervalMs, 600000))
-        // =========== newADD end ========
 
         if refreshIntervalMs != normalizedValue {
             refreshIntervalMs = normalizedValue
         }
     }
 
-    private func normalizeToastMediaSizeIfNeeded() {
-        let normalizedWidth = Double(ToastLayout.mediaWidth(from: toastMediaWidthRaw))
-        let normalizedHeight = Double(ToastLayout.mediaHeight(from: toastMediaHeightRaw))
+    private func normalizeToastMediaSettingsIfNeeded() {
+        let normalizedConnectWidth = Double(ToastLayout.mediaWidth(from: toastConnectMediaWidthRaw))
+        let normalizedConnectHeight = Double(ToastLayout.mediaHeight(from: toastConnectMediaHeightRaw))
+        let normalizedConnectScale = Double(ToastLayout.mediaScale(from: toastConnectMediaScaleRaw))
 
-        if toastMediaWidthRaw != normalizedWidth {
-            toastMediaWidthRaw = normalizedWidth
+        let normalizedDisconnectWidth = Double(ToastLayout.mediaWidth(from: toastDisconnectMediaWidthRaw))
+        let normalizedDisconnectHeight = Double(ToastLayout.mediaHeight(from: toastDisconnectMediaHeightRaw))
+        let normalizedDisconnectScale = Double(ToastLayout.mediaScale(from: toastDisconnectMediaScaleRaw))
+
+        if toastConnectMediaWidthRaw != normalizedConnectWidth {
+            toastConnectMediaWidthRaw = normalizedConnectWidth
         }
 
-        if toastMediaHeightRaw != normalizedHeight {
-            toastMediaHeightRaw = normalizedHeight
+        if toastConnectMediaHeightRaw != normalizedConnectHeight {
+            toastConnectMediaHeightRaw = normalizedConnectHeight
         }
-    }
-}
-// =========== newADD end ========
 
+        if toastConnectMediaScaleRaw != normalizedConnectScale {
+            toastConnectMediaScaleRaw = normalizedConnectScale
+        }
 
-// ======== newADD start======
-/// 菜单内素材预览。
-struct ToastMediaPreviewView: View {
-    let filePath: String
+        if toastDisconnectMediaWidthRaw != normalizedDisconnectWidth {
+            toastDisconnectMediaWidthRaw = normalizedDisconnectWidth
+        }
 
-    var body: some View {
-        AnimatedMediaView(filePath: filePath)
-            .background(.thinMaterial)
+        if toastDisconnectMediaHeightRaw != normalizedDisconnectHeight {
+            toastDisconnectMediaHeightRaw = normalizedDisconnectHeight
+        }
+
+        if toastDisconnectMediaScaleRaw != normalizedDisconnectScale {
+            toastDisconnectMediaScaleRaw = normalizedDisconnectScale
+        }
     }
 }
 // =========== newADD end ========
