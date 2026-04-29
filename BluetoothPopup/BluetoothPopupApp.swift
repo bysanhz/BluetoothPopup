@@ -10,9 +10,10 @@
 //  4. 点击左上角运行按钮，或者按 Command + R。
 //  5. 运行后，在 macOS 顶部菜单栏右侧查看蓝牙图标。
 //  6. 菜单中可开启/关闭自动刷新，并设置刷新间隔，单位为 ms。
-//  7. 菜单中可选择自定义图片/GIF 作为连接/断开弹窗素材。
-//  8. 菜单中可分别调节弹窗素材区域宽度和高度。
-//  9. 检测到设备连接时，弹窗用绿色标识；检测到设备断开时，弹窗用红色标识。
+//  7. 刷新间隔最低 100ms，Stepper 每次加减 100ms。
+//  8. 菜单中可选择自定义图片/GIF 作为连接/断开弹窗素材。
+//  9. 菜单中可分别调节弹窗素材区域宽度和高度。
+//  10. 检测到设备连接时，弹窗用绿色标识；检测到设备断开时，弹窗用红色标识。
 //
 
 import SwiftUI
@@ -26,44 +27,12 @@ import UniformTypeIdentifiers
 
 // ======== newADD start======
 /// 表示一个蓝牙设备当前状态的数据结构。
-///
-/// 详细说明：
-/// 这个结构体用于把系统蓝牙设备转换成 SwiftUI 容易显示的数据。
-/// 每一个蓝牙设备包含名称、地址、是否连接等信息。
-/// 对于 Xbox 手柄这类设备，GameController 可能没有真实蓝牙地址，
-/// 因此 address 可能是 `gamecontroller:xxx` 这种虚拟标识。
-///
-/// Args:
-/// - id: SwiftUI 列表识别用的唯一 ID。
-/// - name: 蓝牙设备名称，例如 HUAWEI FreeBuds、Keyboard、Xbox Wireless Controller。
-/// - address: 蓝牙设备地址或虚拟来源标识。
-/// - isConnected: 当前设备是否处于连接状态。
-///
-/// Returns:
-/// - 这是一个数据结构，不直接返回值。
-///
-/// Raises:
-/// - 不抛出异常。
 struct BluetoothDeviceState: Identifiable, Equatable {
     let id: String
     let name: String
     let address: String
     let isConnected: Bool
 
-    /// 用于界面显示的地址文本。
-    ///
-    /// 详细说明：
-    /// 如果是真实蓝牙地址，例如 `70-40-ff-2b-e7-68`，则直接显示。
-    /// 如果是 GameController 生成的虚拟地址，则显示更容易理解的来源说明。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 返回适合显示在界面上的地址或来源说明。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     var displayAddress: String {
         if address.hasPrefix("gamecontroller:") {
             return "GameController 在线"
@@ -77,22 +46,6 @@ struct BluetoothDeviceState: Identifiable, Equatable {
 
 // ======== newADD start======
 /// 表示一次蓝牙连接状态变化事件。
-///
-/// 详细说明：
-/// 当某个设备从未连接变为已连接，或者从已连接变为未连接时，
-/// 程序会创建一个 BluetoothDeviceEvent，并把它交给浮动动画窗口显示。
-///
-/// Args:
-/// - deviceName: 设备名称。
-/// - displayAddress: 设备地址或来源说明。
-/// - isConnected: 当前事件是否为“已连接”。
-/// - timestamp: 事件发生时间。
-///
-/// Returns:
-/// - 这是一个事件数据结构，不直接返回值。
-///
-/// Raises:
-/// - 不抛出异常。
 struct BluetoothDeviceEvent: Identifiable, Equatable {
     let id = UUID()
     let deviceName: String
@@ -104,10 +57,6 @@ struct BluetoothDeviceEvent: Identifiable, Equatable {
         isConnected ? "checkmark.circle.fill" : "xmark.circle.fill"
     }
 
-    /// 弹窗状态颜色。
-    ///
-    /// 详细说明：
-    /// 连接事件使用绿色，断开事件使用红色。
     var tintColor: Color {
         isConnected ? .green : .red
     }
@@ -121,19 +70,6 @@ struct BluetoothDeviceEvent: Identifiable, Equatable {
 
 // ======== newADD start======
 /// 浮动动画弹窗的数据模型。
-///
-/// 详细说明：
-/// 该模型被 SwiftUI 浮动弹窗 View 观察。
-/// 当 `isVisible` 改变时，SwiftUI 会执行滑入、淡入、缩放等动画。
-///
-/// Args:
-/// - event: 当前要显示的蓝牙事件。
-///
-/// Returns:
-/// - 这是一个 ObservableObject，不直接返回值。
-///
-/// Raises:
-/// - 不抛出异常。
 final class FloatingToastModel: ObservableObject {
     @Published var event: BluetoothDeviceEvent
     @Published var isVisible: Bool = false
@@ -147,19 +83,6 @@ final class FloatingToastModel: ObservableObject {
 
 // ======== newADD start======
 /// 统一管理弹窗尺寸。
-///
-/// 详细说明：
-/// 弹窗尺寸不再写死，而是根据用户设置的素材区域宽度和高度动态计算。
-/// 素材区域越大，弹窗尺寸会随之增大；素材较小时，弹窗会变窄，减少右侧空白。
-///
-/// Args:
-/// - 无。
-///
-/// Returns:
-/// - 这是一个工具结构体，不直接返回实例。
-///
-/// Raises:
-/// - 不抛出异常。
 struct ToastLayout {
     static let defaultMediaWidth: Double = 132
     static let defaultMediaHeight: Double = 104
@@ -172,74 +95,21 @@ struct ToastLayout {
 
     static let textWidth: CGFloat = 188
 
-    /// 计算素材区域宽度。
-    ///
-    /// 详细说明：
-    /// 将用户设置限制在 56px 到 220px 之间。
-    ///
-    /// Args:
-    /// - rawValue: 用户设置的原始宽度。
-    ///
-    /// Returns:
-    /// - 返回合法的 CGFloat 宽度。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     static func mediaWidth(from rawValue: Double) -> CGFloat {
         let value = rawValue == 0 ? defaultMediaWidth : rawValue
         return CGFloat(max(minMediaWidth, min(value, maxMediaWidth)))
     }
 
-    /// 计算素材区域高度。
-    ///
-    /// 详细说明：
-    /// 将用户设置限制在 56px 到 180px 之间。
-    ///
-    /// Args:
-    /// - rawValue: 用户设置的原始高度。
-    ///
-    /// Returns:
-    /// - 返回合法的 CGFloat 高度。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     static func mediaHeight(from rawValue: Double) -> CGFloat {
         let value = rawValue == 0 ? defaultMediaHeight : rawValue
         return CGFloat(max(minMediaHeight, min(value, maxMediaHeight)))
     }
 
-    /// 计算弹窗宽度。
-    ///
-    /// 详细说明：
-    /// 弹窗宽度 = 左侧边距 + 素材宽度 + 间距 + 文本区宽度 + 右侧边距。
-    /// 文本区使用较紧凑的固定宽度，避免右侧出现过多空白。
-    ///
-    /// Args:
-    /// - rawMediaWidth: 用户设置的素材宽度。
-    ///
-    /// Returns:
-    /// - 返回弹窗宽度。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     static func toastWidth(from rawMediaWidth: Double) -> CGFloat {
         let mediaWidth = mediaWidth(from: rawMediaWidth)
         return min(460, max(292, 8 + mediaWidth + 10 + textWidth + 10))
     }
 
-    /// 计算弹窗高度。
-    ///
-    /// 详细说明：
-    /// 弹窗高度会跟随素材高度变化，确保素材完整显示。
-    ///
-    /// Args:
-    /// - rawMediaHeight: 用户设置的素材高度。
-    ///
-    /// Returns:
-    /// - 返回弹窗高度。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     static func toastHeight(from rawMediaHeight: Double) -> CGFloat {
         let mediaHeight = mediaHeight(from: rawMediaHeight)
         return max(82, mediaHeight + 16)
@@ -250,20 +120,6 @@ struct ToastLayout {
 
 // ======== newADD start======
 /// 管理右上角浮动动画弹窗。
-///
-/// 详细说明：
-/// 这个类使用 NSPanel 创建一个不抢焦点的浮动小窗，
-/// 再用 NSHostingView 承载 SwiftUI 写的动画卡片。
-/// 弹窗尺寸会根据用户设置的素材区域宽度和高度动态计算。
-///
-/// Args:
-/// - 无。
-///
-/// Returns:
-/// - 这是一个单例管理器，不直接返回值。
-///
-/// Raises:
-/// - 不抛出异常。
 final class FloatingToastWindowManager {
     static let shared = FloatingToastWindowManager()
 
@@ -291,20 +147,6 @@ final class FloatingToastWindowManager {
         ToastLayout.toastHeight(from: toastMediaHeightRaw)
     }
 
-    /// 显示蓝牙状态变化动画弹窗。
-    ///
-    /// 详细说明：
-    /// 如果当前已经有弹窗，则更新弹窗内容并重新计时。
-    /// 如果当前没有弹窗，则新建一个 NSPanel 并放置到屏幕右上角。
-    ///
-    /// Args:
-    /// - event: 要显示的蓝牙连接/断开事件。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     func show(event: BluetoothDeviceEvent) {
         DispatchQueue.main.async {
             self.hideWorkItem?.cancel()
@@ -365,19 +207,6 @@ final class FloatingToastWindowManager {
         }
     }
 
-    /// 把浮动窗口放到屏幕右上角。
-    ///
-    /// 详细说明：
-    /// 使用主屏幕的 visibleFrame，避开菜单栏和 Dock。
-    ///
-    /// Args:
-    /// - panel: 要定位的 NSPanel。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func position(panel: NSPanel) {
         guard let screen = NSScreen.main else {
             return
@@ -395,19 +224,6 @@ final class FloatingToastWindowManager {
         )
     }
 
-    /// 安排弹窗自动隐藏。
-    ///
-    /// 详细说明：
-    /// 弹窗显示约 2.4 秒，然后执行淡出/滑出动画，最后关闭 NSPanel。
-    ///
-    /// Args:
-    /// - model: 当前弹窗模型。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func scheduleHide(for model: FloatingToastModel) {
         let workItem = DispatchWorkItem { [weak self, weak model] in
             guard let self, let model else {
@@ -440,21 +256,6 @@ final class FloatingToastWindowManager {
 
 // ======== newADD start======
 /// 支持 GIF 动画的 NSImageView 包装。
-///
-/// 详细说明：
-/// SwiftUI 的普通 Image 更适合静态图。
-/// 这里用 NSImageView 并开启 `animates`，用于显示用户选择的 GIF 或图片。
-/// 这一版通过容器 + Auto Layout 让 NSImageView 真正填满 SwiftUI 给它的 frame，
-/// 并使用 `.scaleProportionallyUpOrDown` 保证图片/GIF完整显示、不裁切。
-///
-/// Args:
-/// - filePath: 图片或 GIF 文件路径。
-///
-/// Returns:
-/// - 返回 NSViewRepresentable 包装后的图片视图。
-///
-/// Raises:
-/// - 不抛出异常。
 struct AnimatedMediaView: NSViewRepresentable {
     let filePath: String
 
@@ -520,19 +321,6 @@ struct AnimatedMediaView: NSViewRepresentable {
 
 // ======== newADD start======
 /// 默认动画图标。
-///
-/// 详细说明：
-/// 当用户没有选择自定义图片/GIF 时，弹窗左侧显示一个会呼吸缩放的状态图标。
-/// 连接时为绿色，断开时为红色。
-///
-/// Args:
-/// - event: 当前蓝牙连接/断开事件。
-///
-/// Returns:
-/// - 返回 SwiftUI 动画图标。
-///
-/// Raises:
-/// - 不抛出异常。
 struct DefaultToastAnimatedIconView: View {
     let event: BluetoothDeviceEvent
 
@@ -566,19 +354,6 @@ struct DefaultToastAnimatedIconView: View {
 
 // ======== newADD start======
 /// 浮动动画弹窗根 View。
-///
-/// 详细说明：
-/// 使用右上角轻量通知样式。
-/// 弹窗大小会随着用户设置的素材区域宽度和高度变化。
-///
-/// Args:
-/// - model: 浮动弹窗的数据模型。
-///
-/// Returns:
-/// - 返回 SwiftUI View。
-///
-/// Raises:
-/// - 不抛出异常。
 struct FloatingToastView: View {
     @ObservedObject var model: FloatingToastModel
 
@@ -612,21 +387,6 @@ struct FloatingToastView: View {
 
 // ======== newADD start======
 /// 浮动动画卡片 View。
-///
-/// 详细说明：
-/// 显示蓝牙连接/断开的状态、设备名和设备地址。
-/// 如果用户选择了图片/GIF，则左侧显示用户素材；否则显示默认动画图标。
-/// 连接状态使用绿色，断开状态使用红色。
-/// 用户素材使用完整显示模式，不裁切。
-///
-/// Args:
-/// - event: 当前蓝牙事件。
-///
-/// Returns:
-/// - 返回 SwiftUI View。
-///
-/// Raises:
-/// - 不抛出异常。
 struct FloatingToastCardView: View {
     let event: BluetoothDeviceEvent
 
@@ -698,20 +458,6 @@ struct FloatingToastCardView: View {
         .shadow(color: event.tintColor.opacity(0.18), radius: 16, x: 0, y: 7)
     }
 
-    /// 左侧媒体区域。
-    ///
-    /// 详细说明：
-    /// 优先显示用户选择的图片/GIF。
-    /// 如果用户没有选择素材，则显示默认动画图标。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 返回媒体 View。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private var mediaView: some View {
         Group {
             if hasCustomMedia {
@@ -734,27 +480,6 @@ struct FloatingToastCardView: View {
 
 // ======== newADD start======
 /// 负责读取蓝牙设备并更新连接状态。
-///
-/// 详细说明：
-/// macOS 上不同类型蓝牙设备的状态来源并不完全一致：
-/// 1. 华为耳机、AirPods 这类音频设备，在系统蓝牙菜单中显示准确，但 `IOBluetoothDevice.isConnected()` 可能不准；
-/// 2. Xbox 手柄虽然通过蓝牙连接，但更适合用 `GameController` 框架判断是否真正在线；
-/// 3. `system_profiler SPBluetoothDataType` 可以读取系统蓝牙报告，通常更接近 macOS 蓝牙菜单。
-///
-/// 因此本类采用多源合并策略：
-/// - system_profiler 负责读取系统蓝牙报告；
-/// - IOBluetooth 负责读取已配对设备列表；
-/// - GameController 负责读取游戏手柄；
-/// - 合并时只要任意来源认为设备已连接，就认为它已连接。
-///
-/// Args:
-/// - 无初始化参数。
-///
-/// Returns:
-/// - 不直接返回值，而是通过 `@Published var devices` 把设备列表发布给 SwiftUI 界面。
-///
-/// Raises:
-/// - 不主动抛出异常；读取失败时会尽量回退到其他数据源。
 final class BluetoothMonitor: ObservableObject {
     @Published var devices: [BluetoothDeviceState] = []
     @Published var lastUpdateText: String = "尚未刷新"
@@ -769,37 +494,10 @@ final class BluetoothMonitor: ObservableObject {
     private var previousConnectionStates: [String: Bool] = [:]
     private var previousDeviceInfo: [String: BluetoothDeviceState] = [:]
 
-    /// 初始化蓝牙监听对象。
-    ///
-    /// 详细说明：
-    /// 初始化时启动 GameController 的无线手柄发现功能。
-    /// 这样 Xbox Wireless Controller 连接后，`GCController.controllers()` 更容易及时获取到它。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     init() {
         GCController.startWirelessControllerDiscovery(completionHandler: nil)
     }
 
-    /// 析构时停止相关监听。
-    ///
-    /// 详细说明：
-    /// 当 BluetoothMonitor 被释放时，停止自动刷新定时器，并停止 GameController 的无线手柄发现。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     deinit {
         stopAutoRefresh()
         GCController.stopWirelessControllerDiscovery()
@@ -807,24 +505,21 @@ final class BluetoothMonitor: ObservableObject {
 
     /// 根据用户设置应用自动刷新策略。
     ///
-    /// 详细说明：
-    /// 这个函数用于响应菜单栏界面里的“自动刷新开关”和“刷新间隔 ms”设置。
-    /// 如果用户关闭自动刷新，就停止定时器。
-    /// 如果用户打开自动刷新，则按照用户输入的毫秒数启动定时器。
-    /// 为了避免 system_profiler 被过于频繁调用，这里把刷新间隔限制在 100ms 到 600000ms。
-    ///
-    /// Args:
-    /// - isEnabled: 是否开启自动刷新。
-    /// - intervalMs: 用户设置的刷新间隔，单位为毫秒。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
+    /// 关键修复：
+    /// 1. 最低刷新间隔为 100ms；
+    /// 2. UI 输入单位是 ms；
+    /// 3. Timer 需要秒，因此这里必须除以 1000.0。
     func applyAutoRefreshSettings(isEnabled: Bool, intervalMs: Int) {
         let clampedIntervalMs = max(100, min(intervalMs, 600000))
-        let interval = TimeInterval(clampedIntervalMs) / 100.0
+
+        // ======== newADD start======
+        // Timer(timeInterval:) 的单位是秒。
+        // 用户界面输入的是毫秒，所以必须除以 1000.0。
+        // 例如：
+        // 100ms  -> 0.1s
+        // 1000ms -> 1.0s
+        let interval = TimeInterval(clampedIntervalMs) / 1000.0
+        // =========== newADD end ========
 
         if !isEnabled {
             stopAutoRefresh()
@@ -842,21 +537,6 @@ final class BluetoothMonitor: ObservableObject {
         autoRefreshDescription = "自动刷新：\(clampedIntervalMs) ms"
     }
 
-    /// 启动自动刷新。
-    ///
-    /// 详细说明：
-    /// 每隔指定时间自动刷新一次蓝牙设备状态。
-    /// 如果 fireImmediately 为 true，会立即刷新一次；否则只重置计时器，不立即刷新，减少界面闪动。
-    ///
-    /// Args:
-    /// - interval: 自动刷新间隔，单位为秒。
-    /// - fireImmediately: 是否立即刷新一次。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func startAutoRefresh(interval: TimeInterval, fireImmediately: Bool) {
         if fireImmediately {
             refreshDevices()
@@ -871,44 +551,12 @@ final class BluetoothMonitor: ObservableObject {
         currentAutoRefreshInterval = interval
     }
 
-    /// 停止自动刷新。
-    ///
-    /// 详细说明：
-    /// 该函数用于取消当前自动刷新定时器，并清空当前自动刷新间隔记录。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     func stopAutoRefresh() {
         timer?.invalidate()
         timer = nil
         currentAutoRefreshInterval = nil
     }
 
-    /// 手动刷新蓝牙设备状态。
-    ///
-    /// 详细说明：
-    /// 该函数会在后台线程中同时读取多个数据源：
-    /// - system_profiler
-    /// - IOBluetooth
-    /// - GameController
-    ///
-    /// 然后把多个来源的结果合并、去重、排序，最后更新到 SwiftUI 界面。
-    /// 同时会比较本次状态和上一次状态，如果发现连接/断开变化，就触发动画弹窗。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 无。结果通过 `@Published var devices` 发布。
-    ///
-    /// Raises:
-    /// - 不主动抛出异常。
     func refreshDevices() {
         guard !isRefreshing else {
             return
@@ -954,21 +602,6 @@ final class BluetoothMonitor: ObservableObject {
         }
     }
 
-    /// 检测设备连接状态变化并触发事件。
-    ///
-    /// 详细说明：
-    /// 第一次刷新只建立基准状态，不弹窗。
-    /// 从第二次刷新开始，如果某个设备从未连接变为已连接，或者从已连接变为未连接，
-    /// 就创建 BluetoothDeviceEvent 并通过 onDeviceEvent 回调出去。
-    ///
-    /// Args:
-    /// - currentDevices: 当前刷新得到的设备列表。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func detectStateChangesAndEmitEvents(_ currentDevices: [BluetoothDeviceState]) {
         var currentStates: [String: Bool] = [:]
         var currentInfo: [String: BluetoothDeviceState] = [:]
@@ -1026,20 +659,6 @@ final class BluetoothMonitor: ObservableObject {
         previousDeviceInfo = currentInfo
     }
 
-    /// 生成用于事件检测的稳定 key。
-    ///
-    /// 详细说明：
-    /// 优先使用真实蓝牙地址。
-    /// 如果没有真实地址，则使用归一化设备名。
-    ///
-    /// Args:
-    /// - device: 蓝牙设备状态。
-    ///
-    /// Returns:
-    /// - 返回稳定 key。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func stableEventKey(for device: BluetoothDeviceState) -> String {
         if looksLikeRealBluetoothAddress(device.address) {
             return device.address.lowercased()
@@ -1048,21 +667,6 @@ final class BluetoothMonitor: ObservableObject {
         return normalizedDeviceName(device.name)
     }
 
-    /// 从 macOS 系统蓝牙报告中读取设备状态。
-    ///
-    /// 详细说明：
-    /// 该函数调用 `/usr/sbin/system_profiler -json SPBluetoothDataType`。
-    /// 相比直接使用 `IOBluetoothDevice.isConnected()`，这个结果通常更接近 macOS 蓝牙菜单显示。
-    /// 对华为耳机、AirPods 等音频设备，此方法通常更可靠。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 返回解析出的蓝牙设备状态数组。
-    ///
-    /// Raises:
-    /// - 不主动抛出异常；命令执行失败或 JSON 解析失败时返回空数组。
     private func readDevicesFromSystemProfiler() -> [BluetoothDeviceState] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
@@ -1099,22 +703,6 @@ final class BluetoothMonitor: ObservableObject {
         }
     }
 
-    /// 递归遍历 system_profiler 返回的 JSON。
-    ///
-    /// 详细说明：
-    /// 不同 macOS 版本的 `SPBluetoothDataType` JSON 层级可能略有差异。
-    /// 因此这里不强依赖某一个固定路径，而是递归搜索可能的设备字段。
-    ///
-    /// Args:
-    /// - object: 当前正在遍历的 JSON 节点。
-    /// - parentKey: 当前节点在父级字典中的 key，用于辅助推断设备名。
-    /// - devicesByID: 用地址或名称去重后的设备表。
-    ///
-    /// Returns:
-    /// - 无。解析结果会写入 `devicesByID`。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func visitJSON(
         _ object: Any,
         parentKey: String?,
@@ -1133,22 +721,6 @@ final class BluetoothMonitor: ObservableObject {
         }
     }
 
-    /// 如果当前 JSON 字典看起来像蓝牙设备，就把它转成 BluetoothDeviceState。
-    ///
-    /// 详细说明：
-    /// 蓝牙设备通常会带有名称、地址、连接状态等字段。
-    /// 但字段名在不同系统版本里可能不同，所以这里使用多个候选 key。
-    ///
-    /// Args:
-    /// - dict: 当前 JSON 字典。
-    /// - parentKey: 当前字典对应的父级 key。
-    /// - devicesByID: 用于保存设备状态的字典。
-    ///
-    /// Returns:
-    /// - 无。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func captureDeviceIfPossible(
         _ dict: [String: Any],
         parentKey: String?,
@@ -1228,21 +800,6 @@ final class BluetoothMonitor: ObservableObject {
         }
     }
 
-    /// 通过 IOBluetooth 读取已配对设备。
-    ///
-    /// 详细说明：
-    /// 该方法可以读取 macOS 中已配对的蓝牙设备。
-    /// 但是对部分耳机、手柄等设备，`isConnected()` 可能和系统蓝牙菜单显示不一致。
-    /// 因此这里只把它作为多源合并中的一个来源。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 返回 IOBluetooth 读取到的设备数组。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func readDevicesFromIOBluetooth() -> [BluetoothDeviceState] {
         guard let pairedDevices = IOBluetoothDevice.pairedDevices() else {
             return []
@@ -1285,21 +842,6 @@ final class BluetoothMonitor: ObservableObject {
         return currentDevices
     }
 
-    /// 从 GameController 框架读取当前已连接的游戏手柄。
-    ///
-    /// 详细说明：
-    /// Xbox Wireless Controller 在 macOS 里虽然可以作为蓝牙设备显示，
-    /// 但它的真实可用连接状态更适合通过 `GCController.controllers()` 获取。
-    /// 只要能从这里读到控制器，就认为该手柄当前已连接。
-    ///
-    /// Args:
-    /// - 无。
-    ///
-    /// Returns:
-    /// - 返回当前 GameController 框架识别到的已连接手柄列表。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func readDevicesFromGameController() -> [BluetoothDeviceState] {
         let controllers = GCController.controllers()
         var result: [BluetoothDeviceState] = []
@@ -1336,24 +878,6 @@ final class BluetoothMonitor: ObservableObject {
         return result
     }
 
-    /// 合并多个蓝牙设备来源。
-    ///
-    /// 详细说明：
-    /// 不同 API 对同一个设备的判断可能不一致：
-    /// - system_profiler 可能能正确识别耳机连接；
-    /// - IOBluetooth 可能能列出传统蓝牙设备；
-    /// - GameController 能识别 Xbox 手柄。
-    ///
-    /// 这里采用“只要任意来源认为已连接，就认为已连接”的合并策略。
-    ///
-    /// Args:
-    /// - sources: 多个设备数组，每个数组来自一个数据源。
-    ///
-    /// Returns:
-    /// - 返回合并、去重后的设备数组。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func mergeDeviceSources(_ sources: [[BluetoothDeviceState]]) -> [BluetoothDeviceState] {
         var mergedDevices: [BluetoothDeviceState] = []
 
@@ -1393,21 +917,6 @@ final class BluetoothMonitor: ObservableObject {
         return mergedDevices
     }
 
-    /// 从字典里读取字符串值。
-    ///
-    /// 详细说明：
-    /// JSON 里有些字段可能是 String，也可能是 NSNumber。
-    /// 为了兼容不同情况，这里统一转成 String。
-    ///
-    /// Args:
-    /// - keys: 候选 key 列表。
-    /// - dict: 目标字典。
-    ///
-    /// Returns:
-    /// - 如果找到对应字段，返回字符串；否则返回 nil。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func stringValue(for keys: [String], in dict: [String: Any]) -> String? {
         for key in keys {
             guard let value = dict[key] else {
@@ -1416,6 +925,7 @@ final class BluetoothMonitor: ObservableObject {
 
             if let stringValue = value as? String {
                 let trimmed = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+
                 if !trimmed.isEmpty {
                     return trimmed
                 }
@@ -1432,22 +942,6 @@ final class BluetoothMonitor: ObservableObject {
         return nil
     }
 
-    /// 根据父级 key 猜测设备名。
-    ///
-    /// 详细说明：
-    /// 某些 system_profiler JSON 结构可能把设备名作为字典 key，
-    /// 而不是作为 `_name` 或 `device_title` 字段。
-    /// 这个函数用于处理这种情况。
-    ///
-    /// Args:
-    /// - parentKey: 父级字典 key。
-    /// - dict: 当前字典。
-    ///
-    /// Returns:
-    /// - 如果 parentKey 像设备名，返回它；否则返回 nil。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func guessDeviceNameFromParent(
         _ parentKey: String?,
         dict: [String: Any]
@@ -1484,20 +978,6 @@ final class BluetoothMonitor: ObservableObject {
         return hasDeviceLikeField ? parentKey : nil
     }
 
-    /// 判断蓝牙状态字段是否表示“是”。
-    ///
-    /// 详细说明：
-    /// system_profiler 的 JSON 里可能出现 `attrib_Yes`、`Yes`、`true` 等形式。
-    /// 这个函数把这些形式统一转换成 Bool。
-    ///
-    /// Args:
-    /// - rawValue: 原始状态字符串。
-    ///
-    /// Returns:
-    /// - 表示连接/启用时返回 true，否则返回 false。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func isBluetoothYesValue(_ rawValue: String?) -> Bool {
         guard let rawValue else {
             return false
@@ -1513,20 +993,6 @@ final class BluetoothMonitor: ObservableObject {
             lower.contains("是")
     }
 
-    /// 过滤掉明显不是用户蓝牙设备的名称。
-    ///
-    /// 详细说明：
-    /// 某些系统字段可能被递归解析过程误识别为设备。
-    /// 这里过滤掉空名称、系统标题、无名称设备等。
-    ///
-    /// Args:
-    /// - name: 待检查的设备名。
-    ///
-    /// Returns:
-    /// - 如果像真实设备名，返回 true；否则返回 false。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func isUsefulDeviceName(_ name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1560,20 +1026,6 @@ final class BluetoothMonitor: ObservableObject {
         return true
     }
 
-    /// 归一化设备名，便于判断两个来源是否指向同一个设备。
-    ///
-    /// 详细说明：
-    /// 不同 API 返回的设备名可能大小写、空格、符号略有不同。
-    /// 例如 `Xbox Wireless Controller` 和 `xbox wireless controller` 应该视作同一个设备。
-    ///
-    /// Args:
-    /// - name: 原始设备名。
-    ///
-    /// Returns:
-    /// - 返回归一化后的设备名。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func normalizedDeviceName(_ name: String) -> String {
         return name
             .lowercased()
@@ -1587,20 +1039,6 @@ final class BluetoothMonitor: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 判断两个设备名是否大概率是同一个设备。
-    ///
-    /// 详细说明：
-    /// 用于处理不同数据源返回的设备名不完全一致的情况。
-    ///
-    /// Args:
-    /// - first: 第一个设备名。
-    /// - second: 第二个设备名。
-    ///
-    /// Returns:
-    /// - 如果两个名字很可能是同一个设备，返回 true；否则返回 false。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func namesLookLikeSameDevice(_ first: String, _ second: String) -> Bool {
         let a = normalizedDeviceName(first)
         let b = normalizedDeviceName(second)
@@ -1629,20 +1067,6 @@ final class BluetoothMonitor: ObservableObject {
         return false
     }
 
-    /// 选择更适合显示的设备名。
-    ///
-    /// 详细说明：
-    /// 优先选择更具体、更长的名称。
-    ///
-    /// Args:
-    /// - first: 第一个设备名。
-    /// - second: 第二个设备名。
-    ///
-    /// Returns:
-    /// - 返回更适合作为 UI 显示的设备名。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func chooseBetterDeviceName(_ first: String, _ second: String) -> String {
         let firstTrimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
         let secondTrimmed = second.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1654,22 +1078,6 @@ final class BluetoothMonitor: ObservableObject {
         return firstTrimmed
     }
 
-    /// 选择更适合保存的设备地址。
-    ///
-    /// 详细说明：
-    /// 优先保留真实蓝牙地址，例如 `70-40-ff-2b-e7-68`。
-    /// 如果某个来源只提供了 `gamecontroller:xxx` 这种虚拟地址，
-    /// 则优先保留真实蓝牙地址。
-    ///
-    /// Args:
-    /// - first: 第一个地址。
-    /// - second: 第二个地址。
-    ///
-    /// Returns:
-    /// - 返回更适合作为设备 ID 的地址。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func chooseBetterAddress(_ first: String, _ second: String) -> String {
         if looksLikeRealBluetoothAddress(first) {
             return first
@@ -1690,19 +1098,6 @@ final class BluetoothMonitor: ObservableObject {
         return first.count >= second.count ? first : second
     }
 
-    /// 判断字符串是否像真实蓝牙地址。
-    ///
-    /// 详细说明：
-    /// 真实蓝牙地址一般类似 `70-40-ff-2b-e7-68`。
-    ///
-    /// Args:
-    /// - value: 待判断字符串。
-    ///
-    /// Returns:
-    /// - 如果像真实蓝牙地址，返回 true；否则返回 false。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func looksLikeRealBluetoothAddress(_ value: String) -> Bool {
         let lower = value.lowercased()
 
@@ -1723,20 +1118,6 @@ final class BluetoothMonitor: ObservableObject {
         }
     }
 
-    /// 判断地址是否是程序生成的虚拟地址。
-    ///
-    /// 详细说明：
-    /// GameController 有时没有真实蓝牙地址，
-    /// 所以这里会生成 `gamecontroller:xxx` 作为虚拟地址。
-    ///
-    /// Args:
-    /// - value: 待判断字符串。
-    ///
-    /// Returns:
-    /// - 如果是虚拟地址，返回 true；否则返回 false。
-    ///
-    /// Raises:
-    /// - 不抛出异常。
     private func isVirtualAddress(_ value: String) -> Bool {
         let lower = value.lowercased()
 
@@ -1748,24 +1129,11 @@ final class BluetoothMonitor: ObservableObject {
 
 // ======== newADD start======
 /// 菜单栏弹窗主界面。
-///
-/// 详细说明：
-/// 这个 View 负责显示标题、刷新状态、用户设置、设备列表和底部按钮。
-/// 用户可以在这里开启/关闭自动刷新，设置刷新间隔，并选择自定义图片/GIF。
-///
-/// Args:
-/// - monitor: 蓝牙设备监听对象。
-///
-/// Returns:
-/// - 返回 SwiftUI View。
-///
-/// Raises:
-/// - 不抛出异常。
 struct BluetoothMenuContentView: View {
     @ObservedObject var monitor: BluetoothMonitor
 
     @AppStorage("autoRefreshEnabled") private var autoRefreshEnabled: Bool = true
-    @AppStorage("refreshIntervalMs") private var refreshIntervalMs: Int = 10000
+    @AppStorage("refreshIntervalMs") private var refreshIntervalMs: Int = 1000
     @AppStorage("toastMediaPath") private var toastMediaPath: String = ""
     @AppStorage("toastMediaWidth") private var toastMediaWidthRaw: Double = ToastLayout.defaultMediaWidth
     @AppStorage("toastMediaHeight") private var toastMediaHeightRaw: Double = ToastLayout.defaultMediaHeight
@@ -1827,7 +1195,6 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    /// 顶部标题区域。
     private var headerView: some View {
         HStack(spacing: 8) {
             Image(systemName: "dot.radiowaves.left.and.right")
@@ -1852,7 +1219,6 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    /// 紧凑状态区域。
     private var compactStatusView: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(monitor.lastUpdateText)
@@ -1865,7 +1231,6 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    /// 用户设置区域。
     private var settingsView: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
@@ -1873,7 +1238,7 @@ struct BluetoothMenuContentView: View {
 
                 Spacer()
 
-                TextField("10000", value: $refreshIntervalMs, format: .number)
+                TextField("1000", value: $refreshIntervalMs, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 86)
 
@@ -1881,8 +1246,11 @@ struct BluetoothMenuContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                // ======== newADD start======
+                // 最低 100ms，最高 600000ms，每次点击 + / - 变化 100ms。
                 Stepper("", value: $refreshIntervalMs, in: 100...600000, step: 100)
                     .labelsHidden()
+                // =========== newADD end ========
             }
 
             HStack(spacing: 8) {
@@ -1947,7 +1315,7 @@ struct BluetoothMenuContentView: View {
                     .frame(width: 54, alignment: .trailing)
             }
 
-            Text("图片/GIF 会完整显示、不裁切；宽高都可以按素材比例手动调整。")
+            Text("图片/GIF 会完整显示、不裁切；刷新最低 100ms，但 system_profiler 本身较慢，实际检测速度可能受系统命令耗时限制。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -1962,7 +1330,6 @@ struct BluetoothMenuContentView: View {
         )
     }
 
-    /// 设备列表区域。
     private var deviceListView: some View {
         Group {
             if monitor.devices.isEmpty {
@@ -1997,7 +1364,6 @@ struct BluetoothMenuContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 底部按钮区域。
     private var footerView: some View {
         HStack(spacing: 10) {
             Button {
@@ -2018,7 +1384,6 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    /// 选择自定义弹窗图片或 GIF。
     private func selectToastMedia() {
         let panel = NSOpenPanel()
         panel.title = "选择弹窗图片或 GIF"
@@ -2051,7 +1416,6 @@ struct BluetoothMenuContentView: View {
         }
     }
 
-    /// 清除自定义弹窗图片或 GIF。
     private func clearToastMedia() {
         if !toastMediaPath.isEmpty {
             try? FileManager.default.removeItem(atPath: toastMediaPath)
@@ -2060,7 +1424,6 @@ struct BluetoothMenuContentView: View {
         toastMediaPath = ""
     }
 
-    /// 获取 App 的 Application Support 目录。
     private func appSupportDirectoryURL() throws -> URL {
         let fileManager = FileManager.default
 
@@ -2080,16 +1443,17 @@ struct BluetoothMenuContentView: View {
         return appURL
     }
 
-    /// 修正用户输入的刷新间隔。
     private func normalizeRefreshIntervalIfNeeded() {
+        // ======== newADD start======
+        // 最低 100ms，最高 600000ms。
         let normalizedValue = max(100, min(refreshIntervalMs, 600000))
+        // =========== newADD end ========
 
         if refreshIntervalMs != normalizedValue {
             refreshIntervalMs = normalizedValue
         }
     }
 
-    /// 修正用户输入的素材宽高。
     private func normalizeToastMediaSizeIfNeeded() {
         let normalizedWidth = Double(ToastLayout.mediaWidth(from: toastMediaWidthRaw))
         let normalizedHeight = Double(ToastLayout.mediaHeight(from: toastMediaHeightRaw))
@@ -2108,18 +1472,6 @@ struct BluetoothMenuContentView: View {
 
 // ======== newADD start======
 /// 菜单内素材预览。
-///
-/// 详细说明：
-/// 用于在设置区域预览用户选择的图片或 GIF。
-///
-/// Args:
-/// - filePath: 图片或 GIF 文件路径。
-///
-/// Returns:
-/// - 返回预览 View。
-///
-/// Raises:
-/// - 不抛出异常。
 struct ToastMediaPreviewView: View {
     let filePath: String
 
@@ -2133,19 +1485,6 @@ struct ToastMediaPreviewView: View {
 
 // ======== newADD start======
 /// 单个蓝牙设备行。
-///
-/// 详细说明：
-/// 该 View 负责显示一个设备的名称、地址和连接状态。
-/// 使用紧凑卡片式布局，减少列表留白。
-///
-/// Args:
-/// - device: 要显示的蓝牙设备状态。
-///
-/// Returns:
-/// - 返回单个设备行 View。
-///
-/// Raises:
-/// - 不抛出异常。
 struct BluetoothDeviceRowView: View {
     let device: BluetoothDeviceState
 
@@ -2182,14 +1521,12 @@ struct BluetoothDeviceRowView: View {
         )
     }
 
-    /// 左侧状态点。
     private var statusDot: some View {
         Circle()
             .frame(width: 9, height: 9)
             .foregroundStyle(device.isConnected ? .green : .gray)
     }
 
-    /// 右侧状态标签。
     private var statusBadge: some View {
         Text(device.isConnected ? "已连接" : "未连接")
             .font(.caption)
@@ -2208,11 +1545,7 @@ struct BluetoothDeviceRowView: View {
 
 @main
 struct BluetoothPopupApp: App {
-    // ======== newADD start======
-    // 创建蓝牙监听对象。
-    // @StateObject 表示这个对象由当前 App 持有，界面刷新时不会被反复重新创建。
     @StateObject private var monitor = BluetoothMonitor()
-    // =========== newADD end ========
 
     var body: some Scene {
         MenuBarExtra("蓝牙弹窗", systemImage: "dot.radiowaves.left.and.right") {
