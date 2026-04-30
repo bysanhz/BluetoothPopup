@@ -2249,3 +2249,206 @@ MIT License
 ```
 
 如果只是个人项目，也可以暂时不添加。
+
+## 终端编译
+
+核心流程是：
+
+```text
+修好 AppIcon.appiconset
+↓
+Release 构建
+↓
+检查 .app 资源是否正常
+↓
+复制到 /Applications
+↓
+刷新 Finder/Dock 图标缓存
+↓
+打开 App
+```
+
+`xcodebuild` 是 Apple 提供的命令行构建工具，可以对 Xcode project/workspace 执行 build、archive、test 等操作；App 图标推荐通过 Asset Catalog 配置。([Apple Developer](https://developer.apple.com/library/archive/technotes/tn2339/_index.html?utm_source=chatgpt.com))
+
+------
+
+### 只生成 Release 版 `.app`
+
+在项目根目录执行：
+
+```bash
+cd ~/Projects/BluetoothPopup
+
+rm -rf LocalBuild
+
+xcodebuild \
+  -project BluetoothPopup.xcodeproj \
+  -scheme BluetoothPopup \
+  -configuration Release \
+  -derivedDataPath LocalBuild \
+  build
+```
+
+生成结果在：
+
+```bash
+~/Projects/BluetoothPopup/LocalBuild/Build/Products/Release/BluetoothPopup.app
+```
+
+检查是否生成成功：
+
+```bash
+ls -la LocalBuild/Build/Products/Release/BluetoothPopup.app
+```
+
+------
+
+### 检查 App 图标资源是否进包
+
+构建完成后执行：
+
+```bash
+find LocalBuild/Build/Products/Release/BluetoothPopup.app/Contents/Resources \
+  -maxdepth 2 \
+  -type f \
+  -print
+```
+
+正常情况下，不能是空的。应该能看到类似：
+
+```text
+Assets.car
+```
+
+或者图标相关资源。
+
+如果这里是空的，说明资源没有正确打进 `.app`。
+
+------
+
+### 复制到系统“应用程序”
+
+```bash
+rm -rf /Applications/BluetoothPopup.app
+
+cp -R LocalBuild/Build/Products/Release/BluetoothPopup.app /Applications/
+```
+
+确认复制成功：
+
+```bash
+ls -ld /Applications/BluetoothPopup.app
+```
+
+在 Finder 中定位：
+
+```bash
+open -R /Applications/BluetoothPopup.app
+```
+
+直接打开：
+
+```bash
+open /Applications/BluetoothPopup.app
+```
+
+------
+
+### 刷新 Finder / Dock 图标缓存
+
+如果 App 能打开，但图标还是旧的，执行：
+
+```bash
+touch /Applications/BluetoothPopup.app
+
+killall Finder
+killall Dock
+
+open -R /Applications/BluetoothPopup.app
+```
+
+------
+
+### 如果以后图标又不对，重新生成 macOS AppIcon 槽位
+
+你这次真正的问题是：`AppIcon.appiconset/Contents.json` 里只有 iOS/universal 1024 图绑定了文件，macOS 的 16、32、128、256、512 槽位没有 `filename`，所以 Xcode 没有生成有效 macOS 图标资源。
+
+以后如果换图标，可以用下面这套命令从一张 1024 PNG 重新生成 macOS 图标槽位：
+
+```bash
+cd ~/Projects/BluetoothPopup
+
+ICON_SRC="Resources/bt_popup.png"
+ICON_DIR="Resources/Assets.xcassets/AppIcon.appiconset"
+
+sips -z 16 16       "$ICON_SRC" --out "$ICON_DIR/icon_16x16.png"
+sips -z 32 32       "$ICON_SRC" --out "$ICON_DIR/icon_16x16@2x.png"
+sips -z 32 32       "$ICON_SRC" --out "$ICON_DIR/icon_32x32.png"
+sips -z 64 64       "$ICON_SRC" --out "$ICON_DIR/icon_32x32@2x.png"
+sips -z 128 128     "$ICON_SRC" --out "$ICON_DIR/icon_128x128.png"
+sips -z 256 256     "$ICON_SRC" --out "$ICON_DIR/icon_128x128@2x.png"
+sips -z 256 256     "$ICON_SRC" --out "$ICON_DIR/icon_256x256.png"
+sips -z 512 512     "$ICON_SRC" --out "$ICON_DIR/icon_256x256@2x.png"
+sips -z 512 512     "$ICON_SRC" --out "$ICON_DIR/icon_512x512.png"
+sips -z 1024 1024   "$ICON_SRC" --out "$ICON_DIR/icon_512x512@2x.png"
+```
+
+然后确认 `Contents.json` 中 macOS 槽位都绑定了对应 `filename`。如果不确定，执行：
+
+```bash
+cat Resources/Assets.xcassets/AppIcon.appiconset/Contents.json
+```
+
+------
+
+### 最常用的一键构建 + 安装命令
+
+以后你大多数时候只需要这一整段：
+
+```bash
+cd ~/Projects/BluetoothPopup
+
+rm -rf LocalBuild
+
+xcodebuild \
+  -project BluetoothPopup.xcodeproj \
+  -scheme BluetoothPopup \
+  -configuration Release \
+  -derivedDataPath LocalBuild \
+  build
+
+find LocalBuild/Build/Products/Release/BluetoothPopup.app/Contents/Resources \
+  -maxdepth 2 \
+  -type f \
+  -print
+
+rm -rf /Applications/BluetoothPopup.app
+
+cp -R LocalBuild/Build/Products/Release/BluetoothPopup.app /Applications/
+
+touch /Applications/BluetoothPopup.app
+
+killall Finder
+killall Dock
+
+open -R /Applications/BluetoothPopup.app
+```
+
+如果要直接启动，再加：
+
+```bash
+open /Applications/BluetoothPopup.app
+```
+
+------
+
+### 记得 `.gitignore` 里忽略本地构建产物
+
+```gitignore
+LocalBuild/
+Products/
+*.app
+```
+
+`LocalBuild` 和 `Products` 都是构建产物，不是源码，不建议提交到 Git。
+
