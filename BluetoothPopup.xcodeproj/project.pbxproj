@@ -6,30 +6,49 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		9A6BCE752FA32D2200204675 /* BluetoothPopupApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE722FA32D2200204675 /* BluetoothPopupApp.swift */; };
+		9A6BCE772FA32D2200204675 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9A6BCE712FA32D2200204675 /* Assets.xcassets */; };
+		9A6BCE7A2FA32E3400204675 /* BluetoothMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE792FA32E2300204675 /* BluetoothMonitor.swift */; };
+		9A6BCE7C2FA32F5500204675 /* BluetoothDeviceRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE7B2FA32F4B00204675 /* BluetoothDeviceRowView.swift */; };
+		9A6BCE7E2FA32FD200204675 /* AnimatedMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE7D2FA32FD000204675 /* AnimatedMediaView.swift */; };
+		9A6BCE802FA330FC00204675 /* ScaledMediaCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */; };
+		9A6BCE822FA3315100204675 /* ToastViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE812FA3314F00204675 /* ToastViews.swift */; };
+		9A6BCE842FA331E400204675 /* BluetoothMenuContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */; };
+		9AEAA2F52FA311F400E49EF6 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F42FA311DF00E49EF6 /* Models.swift */; };
+		9AEAA2F72FA31EBB00E49EF6 /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */; };
+		9AEAA2F92FA31F7A00E49EF6 /* FontHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */; };
+		9AEAA2FB2FA3200100E49EF6 /* CommitTextFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */; };
+		9AEAA2FD2FA320BD00E49EF6 /* MediaImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2FC2FA320B300E49EF6 /* MediaImageCache.swift */; };
+		9AEAA2FF2FA3216E00E49EF6 /* MediaPickerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2FE2FA3216C00E49EF6 /* MediaPickerCoordinator.swift */; };
+		9AEAA3012FA321E700E49EF6 /* FloatingToastWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA3002FA321E500E49EF6 /* FloatingToastWindowManager.swift */; };
+		9AEAA3032FA3261700E49EF6 /* FloatingToastModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA3022FA3261500E49EF6 /* FloatingToastModel.swift */; };
+		9AEAA3052FA32A5E00E49EF6 /* ColorPickerWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA3042FA32A5C00E49EF6 /* ColorPickerWindowManager.swift */; };
+		9AEAA3072FA32CC000E49EF6 /* FontPickerWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA3062FA32CBD00E49EF6 /* FontPickerWindowManager.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		9A4BD9762FA0B9D100DFCC70 /* BluetoothPopup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BluetoothPopup.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9A6BCE712FA32D2200204675 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9A6BCE722FA32D2200204675 /* BluetoothPopupApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothPopupApp.swift; sourceTree = "<group>"; };
+		9A6BCE742FA32D2200204675 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9A6BCE792FA32E2300204675 /* BluetoothMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothMonitor.swift; sourceTree = "<group>"; };
+		9A6BCE7B2FA32F4B00204675 /* BluetoothDeviceRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothDeviceRowView.swift; sourceTree = "<group>"; };
+		9A6BCE7D2FA32FD000204675 /* AnimatedMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedMediaView.swift; sourceTree = "<group>"; };
+		9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaledMediaCanvasView.swift; sourceTree = "<group>"; };
+		9A6BCE812FA3314F00204675 /* ToastViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastViews.swift; sourceTree = "<group>"; };
+		9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothMenuContentView.swift; sourceTree = "<group>"; };
+		9AEAA2F42FA311DF00E49EF6 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
+		9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontHelper.swift; sourceTree = "<group>"; };
+		9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitTextFields.swift; sourceTree = "<group>"; };
+		9AEAA2FC2FA320B300E49EF6 /* MediaImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaImageCache.swift; sourceTree = "<group>"; };
+		9AEAA2FE2FA3216C00E49EF6 /* MediaPickerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPickerCoordinator.swift; sourceTree = "<group>"; };
+		9AEAA3002FA321E500E49EF6 /* FloatingToastWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingToastWindowManager.swift; sourceTree = "<group>"; };
+		9AEAA3022FA3261500E49EF6 /* FloatingToastModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingToastModel.swift; sourceTree = "<group>"; };
+		9AEAA3042FA32A5C00E49EF6 /* ColorPickerWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPickerWindowManager.swift; sourceTree = "<group>"; };
+		9AEAA3062FA32CBD00E49EF6 /* FontPickerWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontPickerWindowManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
-
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		9A4BD9882FA1CB5600DFCC70 /* Exceptions for "BluetoothPopup" folder in "BluetoothPopup" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Info.plist,
-			);
-			target = 9A4BD9752FA0B9D100DFCC70 /* BluetoothPopup */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
-/* Begin PBXFileSystemSynchronizedRootGroup section */
-		9A4BD9782FA0B9D200DFCC70 /* BluetoothPopup */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				9A4BD9882FA1CB5600DFCC70 /* Exceptions for "BluetoothPopup" folder in "BluetoothPopup" target */,
-			);
-			path = BluetoothPopup;
-			sourceTree = "<group>";
-		};
-/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		9A4BD9732FA0B9D100DFCC70 /* Frameworks */ = {
@@ -45,8 +64,14 @@
 		9A4BD96D2FA0B9D100DFCC70 = {
 			isa = PBXGroup;
 			children = (
-				9A4BD9782FA0B9D200DFCC70 /* BluetoothPopup */,
+				9A6BCE852FA332F100204675 /* Resources */,
+				9AEAA2F12FA3041900E49EF6 /* Support */,
+				9AEAA2F02FA3040F00E49EF6 /* Views */,
+				9AEAA2EF2FA303FC00E49EF6 /* Managers */,
+				9AEAA2EE2FA303EF00E49EF6 /* Monitors */,
+				9AEAA2ED2FA303DF00E49EF6 /* Models */,
 				9A4BD9772FA0B9D100DFCC70 /* Products */,
+				9AEAA2EC2FA303D500E49EF6 /* App */,
 			);
 			sourceTree = "<group>";
 		};
@@ -56,6 +81,74 @@
 				9A4BD9762FA0B9D100DFCC70 /* BluetoothPopup.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		9A6BCE852FA332F100204675 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				9A6BCE742FA32D2200204675 /* Info.plist */,
+				9A6BCE712FA32D2200204675 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		9AEAA2EC2FA303D500E49EF6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				9A6BCE722FA32D2200204675 /* BluetoothPopupApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		9AEAA2ED2FA303DF00E49EF6 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				9AEAA3022FA3261500E49EF6 /* FloatingToastModel.swift */,
+				9AEAA2F42FA311DF00E49EF6 /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		9AEAA2EE2FA303EF00E49EF6 /* Monitors */ = {
+			isa = PBXGroup;
+			children = (
+				9A6BCE792FA32E2300204675 /* BluetoothMonitor.swift */,
+			);
+			path = Monitors;
+			sourceTree = "<group>";
+		};
+		9AEAA2EF2FA303FC00E49EF6 /* Managers */ = {
+			isa = PBXGroup;
+			children = (
+				9AEAA3062FA32CBD00E49EF6 /* FontPickerWindowManager.swift */,
+				9AEAA3042FA32A5C00E49EF6 /* ColorPickerWindowManager.swift */,
+				9AEAA3002FA321E500E49EF6 /* FloatingToastWindowManager.swift */,
+				9AEAA2FE2FA3216C00E49EF6 /* MediaPickerCoordinator.swift */,
+				9AEAA2FC2FA320B300E49EF6 /* MediaImageCache.swift */,
+			);
+			path = Managers;
+			sourceTree = "<group>";
+		};
+		9AEAA2F02FA3040F00E49EF6 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */,
+				9A6BCE812FA3314F00204675 /* ToastViews.swift */,
+				9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */,
+				9A6BCE7D2FA32FD000204675 /* AnimatedMediaView.swift */,
+				9A6BCE7B2FA32F4B00204675 /* BluetoothDeviceRowView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		9AEAA2F12FA3041900E49EF6 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */,
+				9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */,
+				9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */,
+			);
+			path = Support;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -73,9 +166,6 @@
 			buildRules = (
 			);
 			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				9A4BD9782FA0B9D200DFCC70 /* BluetoothPopup */,
 			);
 			name = BluetoothPopup;
 			packageProductDependencies = (
@@ -123,6 +213,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9A6BCE772FA32D2200204675 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,6 +245,23 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9AEAA2F52FA311F400E49EF6 /* Models.swift in Sources */,
+				9A6BCE752FA32D2200204675 /* BluetoothPopupApp.swift in Sources */,
+				9A6BCE7A2FA32E3400204675 /* BluetoothMonitor.swift in Sources */,
+				9A6BCE7E2FA32FD200204675 /* AnimatedMediaView.swift in Sources */,
+				9A6BCE7C2FA32F5500204675 /* BluetoothDeviceRowView.swift in Sources */,
+				9AEAA2FF2FA3216E00E49EF6 /* MediaPickerCoordinator.swift in Sources */,
+				9AEAA2F92FA31F7A00E49EF6 /* FontHelper.swift in Sources */,
+				9AEAA3052FA32A5E00E49EF6 /* ColorPickerWindowManager.swift in Sources */,
+				9A6BCE802FA330FC00204675 /* ScaledMediaCanvasView.swift in Sources */,
+				9A6BCE842FA331E400204675 /* BluetoothMenuContentView.swift in Sources */,
+				9AEAA3072FA32CC000E49EF6 /* FontPickerWindowManager.swift in Sources */,
+				9AEAA2F72FA31EBB00E49EF6 /* Color+Hex.swift in Sources */,
+				9AEAA2FD2FA320BD00E49EF6 /* MediaImageCache.swift in Sources */,
+				9AEAA2FB2FA3200100E49EF6 /* CommitTextFields.swift in Sources */,
+				9A6BCE822FA3315100204675 /* ToastViews.swift in Sources */,
+				9AEAA3032FA3261700E49EF6 /* FloatingToastModel.swift in Sources */,
+				9AEAA3012FA321E700E49EF6 /* FloatingToastWindowManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,23 +392,12 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = R858X74Z2C;
-				ENABLE_APP_SANDBOX = YES;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
-				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
-				ENABLE_RESOURCE_ACCESS_BLUETOOTH = YES;
-				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
-				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
-				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
-				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
-				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
-				ENABLE_RESOURCE_ACCESS_USB = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				ENABLE_USER_SELECTED_FILES = readwrite;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = BluetoothPopup/Info.plist;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "本应用需要访问蓝牙设备状态，用于在设备连接或断开时显示提醒。";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -341,23 +438,12 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = R858X74Z2C;
-				ENABLE_APP_SANDBOX = YES;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
-				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
-				ENABLE_RESOURCE_ACCESS_BLUETOOTH = YES;
-				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
-				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
-				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
-				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
-				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
-				ENABLE_RESOURCE_ACCESS_USB = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				ENABLE_USER_SELECTED_FILES = readwrite;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = BluetoothPopup/Info.plist;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "本应用需要访问蓝牙设备状态，用于在设备连接或断开时显示提醒。";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
