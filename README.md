@@ -20,6 +20,18 @@
 3. 用户可以自定义连接/断开时的图片、GIF、颜色、字体、标语和布局；
 4. 代码结构尽量清晰，方便后续继续维护和扩展。
 
+ ![bluetooth_masked_better_color](README.assets/bluetooth_masked_better_color.gif)
+
+![image-20260430175017007](README.assets/image-2026043098175017007.png)
+
+![sucaizitixuanze](README.assets/sucaizitixuanze.png)
+
+![zitiyansexuanze](README.assets/zitiyansexuanze.png)
+
+## 重点声明！！！
+
+本项目纯新手**小白**开发，高度依赖**AI**，**仅作分享，禁止商用！！！**
+
 ---
 
 ## 当前项目状态
