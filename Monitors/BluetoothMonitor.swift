@@ -39,6 +39,16 @@ final class BluetoothMonitor: ObservableObject {
     private var previousConnectionStates: [String: Bool] = [:]
     private var previousDeviceInfo: [String: BluetoothDeviceState] = [:]
 
+    private struct PendingConnectionTransition {
+        let targetState: Bool
+        let firstObservedAt: Date
+        var observationCount: Int
+    }
+
+    private var pendingConnectionTransitions: [String: PendingConnectionTransition] = [:]
+    private let connectionConfirmationDuration: TimeInterval = 1.2
+    private let minimumConnectionObservations = 2
+
     private var deepScanEnabled: Bool = false
     private var deepScanInterval: TimeInterval = 10.0
 
@@ -204,6 +214,7 @@ final class BluetoothMonitor: ObservableObject {
     private func detectStateChangesAndEmitEvents(_ currentDevices: [BluetoothDeviceState]) {
         var currentStates: [String: Bool] = [:]
         var currentInfo: [String: BluetoothDeviceState] = [:]
+        let now = Date()
 
         for device in currentDevices {
             let key = stableEventKey(for: device)
@@ -224,38 +235,116 @@ final class BluetoothMonitor: ObservableObject {
             let newConnected = device.isConnected
 
             guard let oldConnected else {
+                // 新发现的设备只建立基线，避免应用启动或扫描补全时误弹窗。
+                previousConnectionStates[key] = newConnected
+                previousDeviceInfo[key] = device
                 continue
             }
 
-            if oldConnected != newConnected {
-                let event = BluetoothDeviceEvent(
-                    deviceName: device.name,
-                    displayAddress: device.displayAddress,
-                    isConnected: newConnected,
-                    timestamp: Date()
-                )
-
-                onDeviceEvent?(event)
+            if shouldSuppressConnectionEvent(for: device) {
+                // iPhone / Apple Watch 会为接力、同步、自动解锁等系统功能建立短暂 BLE 会话。
+                // 这些状态仍显示在设备列表中，但不应被当成用户主动连接来弹窗。
+                previousConnectionStates[key] = newConnected
+                previousDeviceInfo[key] = device
+                pendingConnectionTransitions.removeValue(forKey: key)
+                continue
             }
+
+            observeConnectionTransition(
+                key: key,
+                oldConnected: oldConnected,
+                newConnected: newConnected,
+                device: device,
+                observedAt: now
+            )
         }
 
-        for (key, oldConnected) in previousConnectionStates {
+        // 使用快照遍历，因为确认状态时会更新 previousConnectionStates。
+        for (key, oldConnected) in Array(previousConnectionStates) {
             if oldConnected && currentStates[key] == nil {
-                let oldDevice = previousDeviceInfo[key]
-
-                let event = BluetoothDeviceEvent(
-                    deviceName: oldDevice?.name ?? "未知蓝牙设备",
-                    displayAddress: oldDevice?.displayAddress ?? key,
-                    isConnected: false,
-                    timestamp: Date()
+                let oldDevice = previousDeviceInfo[key] ?? BluetoothDeviceState(
+                    id: key,
+                    name: "未知蓝牙设备",
+                    address: key,
+                    isConnected: false
                 )
 
-                onDeviceEvent?(event)
+                if shouldSuppressConnectionEvent(for: oldDevice) {
+                    previousConnectionStates[key] = false
+                    pendingConnectionTransitions.removeValue(forKey: key)
+                } else {
+                    observeConnectionTransition(
+                        key: key,
+                        oldConnected: true,
+                        newConnected: false,
+                        device: oldDevice,
+                        observedAt: now
+                    )
+                }
             }
         }
 
-        previousConnectionStates = currentStates
-        previousDeviceInfo = currentInfo
+        previousDeviceInfo.merge(currentInfo) { _, newDevice in newDevice }
+    }
+
+    /// 对状态变化进行去抖，只有持续稳定一段时间后才发送弹窗事件。
+    private func observeConnectionTransition(
+        key: String,
+        oldConnected: Bool,
+        newConnected: Bool,
+        device: BluetoothDeviceState,
+        observedAt: Date
+    ) {
+        guard oldConnected != newConnected else {
+            pendingConnectionTransitions.removeValue(forKey: key)
+            return
+        }
+
+        var pending: PendingConnectionTransition
+
+        if let existing = pendingConnectionTransitions[key], existing.targetState == newConnected {
+            pending = existing
+            pending.observationCount += 1
+        } else {
+            pending = PendingConnectionTransition(
+                targetState: newConnected,
+                firstObservedAt: observedAt,
+                observationCount: 1
+            )
+        }
+
+        let hasEnoughObservations = pending.observationCount >= minimumConnectionObservations
+        let hasLastedLongEnough = observedAt.timeIntervalSince(pending.firstObservedAt) >= connectionConfirmationDuration
+
+        guard hasEnoughObservations && hasLastedLongEnough else {
+            pendingConnectionTransitions[key] = pending
+            return
+        }
+
+        previousConnectionStates[key] = newConnected
+        previousDeviceInfo[key] = device
+        pendingConnectionTransitions.removeValue(forKey: key)
+
+        let event = BluetoothDeviceEvent(
+            deviceName: device.name,
+            displayAddress: device.displayAddress,
+            isConnected: newConnected,
+            timestamp: observedAt
+        )
+
+        onDeviceEvent?(event)
+    }
+
+    /// Apple Continuity 设备的后台 BLE 会话不代表用户主动连接。
+    private func shouldSuppressConnectionEvent(for device: BluetoothDeviceState) -> Bool {
+        let compactName = device.name
+            .lowercased()
+            .filter { $0.isLetter || $0.isNumber }
+
+        let isIPhone = compactName.contains("iphone")
+        let isAppleWatch = compactName.contains("apple") && compactName.contains("watch")
+
+        return isIPhone || isAppleWatch
     }
 
     /// 生成稳定事件 key。
@@ -297,7 +386,12 @@ final class BluetoothMonitor: ObservableObject {
         do {
             let json = try JSONSerialization.jsonObject(with: data, options: [])
             var devicesByID: [String: BluetoothDeviceState] = [:]
-            visitJSON(json, parentKey: nil, devicesByID: &devicesByID)
+            visitJSON(
+                json,
+                parentKey: nil,
+                inheritedConnectionState: nil,
+                devicesByID: &devicesByID
+            )
             return Array(devicesByID.values)
         } catch {
             return []
@@ -308,17 +402,44 @@ final class BluetoothMonitor: ObservableObject {
     private func visitJSON(
         _ object: Any,
         parentKey: String?,
+        inheritedConnectionState: Bool?,
         devicesByID: inout [String: BluetoothDeviceState]
     ) {
         if let dict = object as? [String: Any] {
-            captureDeviceIfPossible(dict, parentKey: parentKey, devicesByID: &devicesByID)
+            captureDeviceIfPossible(
+                dict,
+                parentKey: parentKey,
+                inheritedConnectionState: inheritedConnectionState,
+                devicesByID: &devicesByID
+            )
 
             for (key, value) in dict {
-                visitJSON(value, parentKey: key, devicesByID: &devicesByID)
+                let lowerKey = key.lowercased()
+                let childConnectionState: Bool?
+
+                if lowerKey == "device_connected" {
+                    childConnectionState = true
+                } else if lowerKey == "device_not_connected" {
+                    childConnectionState = false
+                } else {
+                    childConnectionState = inheritedConnectionState
+                }
+
+                visitJSON(
+                    value,
+                    parentKey: key,
+                    inheritedConnectionState: childConnectionState,
+                    devicesByID: &devicesByID
+                )
             }
         } else if let array = object as? [Any] {
             for item in array {
-                visitJSON(item, parentKey: parentKey, devicesByID: &devicesByID)
+                visitJSON(
+                    item,
+                    parentKey: parentKey,
+                    inheritedConnectionState: inheritedConnectionState,
+                    devicesByID: &devicesByID
+                )
             }
         }
     }
@@ -327,6 +448,7 @@ final class BluetoothMonitor: ObservableObject {
     private func captureDeviceIfPossible(
         _ dict: [String: Any],
         parentKey: String?,
+        inheritedConnectionState: Bool?,
         devicesByID: inout [String: BluetoothDeviceState]
     ) {
         let address = stringValue(
@@ -380,7 +502,7 @@ final class BluetoothMonitor: ObservableObject {
         }
 
         let finalAddress = address ?? finalName
-        let connected = isBluetoothYesValue(connectedRaw)
+        let connected = connectedRaw.map(isBluetoothYesValue) ?? inheritedConnectionState ?? false
 
         let newState = BluetoothDeviceState(
             id: finalAddress,
@@ -650,19 +772,51 @@ final class BluetoothMonitor: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 判断两个名称是否像同一个设备。
+    // ======== newADD start======
+    /// 判断两个设备名是否像同一个蓝牙设备。
+    ///
+    /// 详细说明：
+    /// - 只允许“规范化后完全相同”或“一个名称明显是另一个名称的完整扩展”时合并；
+    /// - 不再因为同属某个厂商，例如都包含 huawei，就直接合并；
+    /// - 这样可以避免 HUAWEI FreeClip 2 和 HUAWEI FreeBuds 7i 被误判成同一个设备；
+    /// - Xbox Controller 仍然保留特殊合并逻辑，因为 GameController 和 IOBluetooth 可能给出不同但高度相关的名称。
+    ///
+    /// Args:
+    /// - first: 第一个设备名。
+    /// - second: 第二个设备名。
+    ///
+    /// Returns:
+    /// - 如果两个名称可以认为是同一个设备，返回 true；否则返回 false。
     private func namesLookLikeSameDevice(_ first: String, _ second: String) -> Bool {
         let a = normalizedDeviceName(first)
         let b = normalizedDeviceName(second)
+
+        if a.isEmpty || b.isEmpty {
+            return false
+        }
 
         if a == b {
             return true
         }
 
-        if a.contains(b) || b.contains(a) {
+        // 允许一个名称是另一个名称的完整扩展，但不能让过短的厂商名触发合并。
+        // 例如：
+        // - "huaweifreeclip2" 和 "freeclip2" 可以合并；
+        // - "huawei" 和 "huaweifreeclip2" 不应该合并；
+        // - "huaweifreeclip2" 和 "huaweifreebuds7i" 不应该合并。
+        let minContainmentLength = 8
+
+        if a.count >= minContainmentLength, b.contains(a) {
             return true
         }
 
+        if b.count >= minContainmentLength, a.contains(b) {
+            return true
+        }
+
+        // 手柄设备的名称来源比较特殊：
+        // IOBluetooth 可能叫 "Xbox Wireless Controller"，
+        // GameController 可能只给出类似 "Controller" 或产品类别。
         let bothXbox = a.contains("xbox") && b.contains("xbox")
         let bothController = a.contains("controller") && b.contains("controller")
 
@@ -670,14 +824,9 @@ final class BluetoothMonitor: ObservableObject {
             return true
         }
 
-        let bothHuawei = a.contains("huawei") && b.contains("huawei")
-
-        if bothHuawei {
-            return true
-        }
-
         return false
     }
+    // =========== newADD end ========
 
     /// 选择更合适的设备名。
     private func chooseBetterDeviceName(_ first: String, _ second: String) -> String {
