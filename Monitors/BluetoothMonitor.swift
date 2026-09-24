@@ -171,7 +171,10 @@ final class BluetoothMonitor: ObservableObject {
             ])
 
             let cleanDevices = outputDevices
-                .filter { self.isUsefulDeviceName($0.name) }
+                .filter {
+                    self.isUsefulDeviceName($0.name) &&
+                        !self.isContinuityDevice($0)
+                }
                 .sorted { first, second in
                     if first.isConnected != second.isConnected {
                         return first.isConnected && !second.isConnected
@@ -241,7 +244,7 @@ final class BluetoothMonitor: ObservableObject {
                 continue
             }
 
-            if shouldSuppressConnectionEvent(for: device) {
+            if isContinuityDevice(device) {
                 // iPhone / Apple Watch 会为接力、同步、自动解锁等系统功能建立短暂 BLE 会话。
                 // 这些状态仍显示在设备列表中，但不应被当成用户主动连接来弹窗。
                 previousConnectionStates[key] = newConnected
@@ -269,7 +272,7 @@ final class BluetoothMonitor: ObservableObject {
                     isConnected: false
                 )
 
-                if shouldSuppressConnectionEvent(for: oldDevice) {
+                if isContinuityDevice(oldDevice) {
                     previousConnectionStates[key] = false
                     pendingConnectionTransitions.removeValue(forKey: key)
                 } else {
@@ -336,7 +339,7 @@ final class BluetoothMonitor: ObservableObject {
     }
 
     /// Apple Continuity 设备的后台 BLE 会话不代表用户主动连接。
-    private func shouldSuppressConnectionEvent(for device: BluetoothDeviceState) -> Bool {
+    private func isContinuityDevice(_ device: BluetoothDeviceState) -> Bool {
         let compactName = device.name
             .lowercased()
             .filter { $0.isLetter || $0.isNumber }
