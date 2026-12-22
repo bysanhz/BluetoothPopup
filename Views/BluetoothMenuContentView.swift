@@ -12,12 +12,47 @@
 import SwiftUI
 import AppKit
 import Foundation
+import Combine
+
+/// 菜单关闭后 SwiftUI 仍保留视图。只转发可见时的变化，重新显示时读取最新快照。
+private final class MenuUpdates: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    weak var window: NSWindow?
+
+    func refreshIfVisible() {
+        if window?.occlusionState.contains(.visible) == true {
+            objectWillChange.send()
+        }
+    }
+}
+
+private struct MenuWindowReader: NSViewRepresentable {
+    let updates: MenuUpdates
+
+    final class Reader: NSView {
+        weak var updates: MenuUpdates?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            updates?.window = window
+        }
+    }
+
+    func makeNSView(context: Context) -> Reader {
+        let reader = Reader()
+        reader.updates = updates
+        return reader
+    }
+
+    func updateNSView(_ nsView: Reader, context: Context) {}
+}
 
 
 // ======== newADD start======
 /// 菜单栏弹窗主界面。
 struct BluetoothMenuContentView: View {
-    @ObservedObject var monitor: BluetoothMonitor
+    let monitor: BluetoothMonitor
+    @StateObject private var menuUpdates = MenuUpdates()
 
     @AppStorage("autoRefreshEnabled") private var autoRefreshEnabled: Bool = true
     @AppStorage("refreshIntervalMs") private var refreshIntervalMs: Int = 1000
@@ -111,6 +146,14 @@ struct BluetoothMenuContentView: View {
         .padding(12)
         .frame(width: 540, height: 860)
         .background(.regularMaterial)
+        .background(MenuWindowReader(updates: menuUpdates).allowsHitTesting(false))
+        .onReceive(monitor.objectWillChange) { _ in
+            menuUpdates.refreshIfVisible()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { notification in
+            guard let window = notification.object as? NSWindow, window === menuUpdates.window else { return }
+            menuUpdates.refreshIfVisible()
+        }
         .onAppear {
             migrateLegacyToastMediaIfNeeded()
             migrateLegacyMediaSizeIfNeeded()

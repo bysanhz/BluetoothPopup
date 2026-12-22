@@ -13,7 +13,41 @@ import SwiftUI
 import AppKit
 
 
-// ======== newADD start======
+/// MenuBarExtra 收起时仍可能保留整个视图。依据实际窗口可见性暂停动画，
+/// 不改变用户的 GIF 开关，也不依赖 SwiftUI 何时释放菜单。
+final class WindowAwareImageView: NSImageView {
+    var wantsAnimation = false {
+        didSet { updateAnimation() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(updateAnimation),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        updateAnimation()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        animates = false
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateAnimation()
+    }
+
+    @objc private func updateAnimation() {
+        let active = wantsAnimation && !isHiddenOrHasHiddenAncestor
+            && window?.occlusionState.contains(.visible) == true
+        if animates != active { animates = active }
+    }
+}
+
 /// 支持 GIF 动画的 NSImageView 包装。
 ///
 /// 详细说明：
@@ -28,7 +62,7 @@ struct AnimatedMediaView: NSViewRepresentable {
     final class Coordinator {
         var lastFilePath: String = ""
         var lastShouldAnimate: Bool = false
-        weak var imageView: NSImageView?
+        weak var imageView: WindowAwareImageView?
     }
 
     func makeCoordinator() -> Coordinator {
@@ -40,11 +74,11 @@ struct AnimatedMediaView: NSViewRepresentable {
         container.wantsLayer = true
         container.layer?.masksToBounds = true
 
-        let imageView = NSImageView()
+        let imageView = WindowAwareImageView(frame: .zero)
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.imageAlignment = .alignCenter
-        imageView.animates = shouldAnimate
+        imageView.animates = false
         imageView.wantsLayer = true
         imageView.layer?.masksToBounds = true
 
@@ -89,7 +123,11 @@ struct AnimatedMediaView: NSViewRepresentable {
 
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.imageAlignment = .alignCenter
-        imageView.animates = shouldAnimate
+        imageView.wantsAnimation = shouldAnimate
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.imageView?.wantsAnimation = false
+        coordinator.imageView?.image = nil
     }
 }
-// =========== newADD end ========
