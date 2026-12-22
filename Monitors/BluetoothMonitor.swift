@@ -11,11 +11,166 @@
 
 import Foundation
 import Combine
+import OSLog
 import IOBluetooth
 import GameController
+import CoreAudio
 
 
 // ======== newADD start======
+/// 系统通知只触发复查。是否弹窗仍由配对设备的实际链路状态决定。
+private final class LinkNotifications: NSObject {
+    private let log = Logger(subsystem: "com.bysan.BluetoothPopup", category: "LinkMonitor")
+    var onChange: ((String, Bool) -> Void)?
+    private var connection: IOBluetoothUserNotification?
+    private var disconnections: [String: IOBluetoothUserNotification] = [:]
+
+    func start() {
+        connection = IOBluetoothDevice.register(
+            forConnectNotifications: self, selector: #selector(didConnect(_:device:))
+        )
+        log.notice("Connection notifications active: \(self.connection != nil, privacy: .public)")
+    }
+
+    func watchConnected(_ addresses: Set<String>) {
+        let previousCount = disconnections.count
+        for key in Set(disconnections.keys).subtracting(addresses) {
+            disconnections.removeValue(forKey: key)?.unregister()
+        }
+        for key in addresses where disconnections[key] == nil {
+            guard let device = IOBluetoothDevice(addressString: key) else { continue }
+            disconnections[key] = device.register(
+                forDisconnectNotification: self, selector: #selector(didDisconnect(_:device:))
+            )
+        }
+        if previousCount != disconnections.count {
+            log.notice("Disconnect subscriptions: \(self.disconnections.count, privacy: .public)")
+        }
+    }
+
+    func stop() {
+        connection?.unregister()
+        connection = nil
+        watchConnected([])
+    }
+
+    @objc nonisolated private func didConnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        guard let address = device.addressString else { return }
+        Task { @MainActor [weak self] in self?.onChange?(address, true) }
+    }
+
+    @objc nonisolated private func didDisconnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        guard let address = device.addressString else { return }
+        Task { @MainActor [weak self] in self?.onChange?(address, false) }
+    }
+}
+
+/// 监听硬件设备列表，而不是默认输出或播放状态。只跟踪报告为耳机的蓝牙输出。
+private final class HeadphoneOutputs {
+    private let system = AudioObjectID(kAudioObjectSystemObject)
+    private var devicesKey = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    private var listener: AudioObjectPropertyListenerBlock?
+    private var pending: DispatchWorkItem?
+    private var known = Set<String>()
+    private let log = Logger(subsystem: "com.bysan.BluetoothPopup", category: "HeadphoneOutputs")
+    var onChange: ((Set<String>, Set<String>) -> Void)?
+
+    func start() {
+        guard listener == nil else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            DispatchQueue.main.async { self?.scheduleSnapshot() }
+        }
+        guard AudioObjectAddPropertyListenerBlock(system, &devicesKey, .main, block) == noErr else {
+            log.error("Core Audio registration failed; using Bluetooth notifications only")
+            return
+        }
+        listener = block
+        known = snapshot() ?? []
+        log.notice("Monitoring headphone outputs: \(self.known.count, privacy: .public)")
+        scheduleSnapshot()
+    }
+
+    func stop() {
+        if let listener {
+            AudioObjectRemovePropertyListenerBlock(system, &devicesKey, .main, listener)
+        }
+        listener = nil
+        pending?.cancel()
+        pending = nil
+        known.removeAll()
+    }
+
+    private func scheduleSnapshot(retry: Bool = true) {
+        guard listener != nil else { return }
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.listener != nil else { return }
+            guard let next = self.snapshot() else {
+                if retry { self.scheduleSnapshot(retry: false) }
+                return
+            }
+            let removed = self.known.subtracting(next)
+            let added = next.subtracting(self.known)
+            self.known = next
+            if !removed.isEmpty || !added.isEmpty { self.onChange?(removed, added) }
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (retry ? 0.12 : 0.3), execute: work)
+    }
+
+    private func values(_ id: AudioObjectID, _ key: AudioObjectPropertySelector,
+                        _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [UInt32]? {
+        var address = AudioObjectPropertyAddress(mSelector: key, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr else { return nil }
+        guard size > 0 else { return [] }
+        let stride = UInt32(MemoryLayout<UInt32>.stride)
+        guard size % stride == 0 else { return nil }
+        var result = [UInt32](repeating: 0, count: Int(size / stride))
+        let status = result.withUnsafeMutableBytes {
+            AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0.baseAddress!)
+        }
+        guard status == noErr else { return nil }
+        return Array(result.prefix(Int(size / stride)))
+    }
+
+    private func uid(_ device: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var name: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout.size(ofValue: name))
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr else { return nil }
+        return name?.takeRetainedValue() as String?
+    }
+
+    private func snapshot() -> Set<String>? {
+        // 读不到列表或音频服务重启时不把全部设备判为断开。
+        guard let ids = values(system, kAudioHardwarePropertyDevices), !ids.isEmpty else { return nil }
+        var result = Set<String>()
+        for id in ids {
+            guard let transport = values(id, kAudioDevicePropertyTransportType)?.first else { return nil }
+            guard transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE else { continue }
+            guard let identifier = uid(id) else { return nil }
+            guard let range = identifier.range(of: #"(?i)^[0-9a-f]{2}([:-][0-9a-f]{2}){5}(?=:|$)"#, options: .regularExpression) else { continue }
+            let key = identifier[range].lowercased().replacingOccurrences(of: ":", with: "-")
+            if identifier.lowercased().hasSuffix(":input") { continue }
+            // 切换通话模式时，已存在的输出可能短时间没有流；仍在设备列表就不提示。
+            if known.contains(key) {
+                result.insert(key)
+                continue
+            }
+            let streams = values(id, kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput) ?? []
+            if streams.contains(where: { values($0, kAudioStreamPropertyTerminalType)?.first == kAudioStreamTerminalTypeHeadphones }) {
+                result.insert(key)
+            }
+        }
+        return result
+    }
+}
+
 /// 负责读取蓝牙设备并更新连接状态。
 ///
 /// 详细说明：
@@ -34,6 +189,15 @@ final class BluetoothMonitor: ObservableObject {
     private var timer: Timer?
     private var currentAutoRefreshInterval: TimeInterval?
     private var refreshInFlight = false
+    private let links = LinkNotifications()
+    private let headphoneOutputs = HeadphoneOutputs()
+    private var earlyAudioAlerts: [String: Date] = [:]
+    private var recentLinks: [String: (connected: Bool, time: Date)] = [:]
+    private var needsLinkRefresh = false
+    private var recheck: DispatchWorkItem?
+    private var recheckAt: Date?
+    private let linkDelay: TimeInterval = 0.18
+    private let livePollDelay: TimeInterval = 0.55
 
     private var hasLoadedInitialSnapshot = false
     private var previousConnectionStates: [String: Bool] = [:]
@@ -57,8 +221,8 @@ final class BluetoothMonitor: ObservableObject {
 
     private var lastVisibleUpdateAt: Date = .distantPast
 
-    init() {
-        GCController.startWirelessControllerDiscovery(completionHandler: nil)
+    init(startDiscovery: Bool = true) {
+        if startDiscovery { GCController.startWirelessControllerDiscovery(completionHandler: nil) }
     }
 
     deinit {
@@ -104,6 +268,18 @@ final class BluetoothMonitor: ObservableObject {
 
     /// 启动自动刷新。
     private func startAutoRefresh(interval: TimeInterval, fireImmediately: Bool) {
+        links.onChange = { [weak self] address, connected in
+            guard let self, self.timer != nil else { return }
+            self.noteLinkChange(address: address, connected: connected)
+            self.refreshForLinkChange()
+            // 部分设备的 isConnected() 比通知稍晚更新。
+            self.scheduleRecheck(at: Date().addingTimeInterval(self.linkDelay))
+        }
+        links.start()
+        headphoneOutputs.onChange = { [weak self] removed, added in
+            self?.headphoneOutputsChanged(removed: removed, added: added)
+        }
+        headphoneOutputs.start()
         if fireImmediately {
             refreshDevices(forceDeepScan: false, showRefreshing: false)
         }
@@ -122,6 +298,64 @@ final class BluetoothMonitor: ObservableObject {
         timer?.invalidate()
         timer = nil
         currentAutoRefreshInterval = nil
+        links.onChange = nil
+        links.stop()
+        headphoneOutputs.onChange = nil
+        headphoneOutputs.stop()
+        earlyAudioAlerts.removeAll()
+        recentLinks.removeAll()
+        pendingConnectionTransitions.removeAll()
+        needsLinkRefresh = false
+        recheck?.cancel()
+        recheck = nil
+        recheckAt = nil
+    }
+
+    /// 音频提示与蓝牙状态分开。后续链路断开时仍更新设备列表，但同一设备只提示一次。
+    func headphoneOutputsChanged(removed: Set<String>, added: Set<String>, at now: Date = Date()) {
+        for key in added { earlyAudioAlerts.removeValue(forKey: key) }
+        for key in removed {
+            guard previousConnectionStates[key] == true, let device = previousDeviceInfo[key],
+                  !isContinuityDevice(device), earlyAudioAlerts[key] == nil else { continue }
+            earlyAudioAlerts[key] = now
+            Logger(subsystem: "com.bysan.BluetoothPopup", category: "HeadphoneOutputs")
+                .notice("Headphone audio output removed; presenting early alert")
+            onDeviceEvent?(BluetoothDeviceEvent(deviceName: device.name, displayAddress: device.displayAddress,
+                                               isConnected: false, timestamp: now))
+        }
+    }
+
+    func noteLinkChange(address: String, connected: Bool, at now: Date = Date()) {
+        guard let key = canonicalAddress(address) else { return }
+        recentLinks[key] = (connected, now)
+        if pendingConnectionTransitions[key]?.targetState != connected {
+            pendingConnectionTransitions.removeValue(forKey: key)
+        }
+    }
+
+    private func refreshForLinkChange() {
+        guard timer != nil else { return }
+        if refreshInFlight {
+            needsLinkRefresh = true
+        } else {
+            refreshDevices()
+        }
+    }
+
+    /// 只在状态变化时安排一次复查，多个设备共用最早的截止时间。
+    private func scheduleRecheck(at deadline: Date) {
+        guard timer != nil else { return }
+        if let recheckAt, recheckAt <= deadline { return }
+        recheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.recheck = nil
+            self.recheckAt = nil
+            self.refreshForLinkChange()
+        }
+        recheck = item
+        recheckAt = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, deadline.timeIntervalSinceNow), execute: item)
     }
 
     /// 刷新蓝牙设备列表。
@@ -193,7 +427,16 @@ final class BluetoothMonitor: ObservableObject {
                     self.lastProfilerRefreshAt = Date()
                 }
 
-                self.detectStateChangesAndEmitEvents(cleanDevices)
+                var live: [String: Bool] = [:]
+                for device in ioBluetoothDevices where !self.isContinuityDevice(device) {
+                    if let address = self.canonicalAddress(device.address) {
+                        live[address] = device.isConnected
+                    }
+                }
+                if self.timer != nil {
+                    self.links.watchConnected(Set(live.compactMap { $0.value ? $0.key : nil }))
+                }
+                self.detectStateChangesAndEmitEvents(cleanDevices, liveStates: live)
 
                 if self.devices != cleanDevices {
                     self.devices = cleanDevices
@@ -209,15 +452,23 @@ final class BluetoothMonitor: ObservableObject {
                 }
 
                 self.refreshInFlight = false
+                if self.needsLinkRefresh {
+                    self.needsLinkRefresh = false
+                    self.refreshForLinkChange()
+                }
             }
         }
     }
 
     /// 比较新旧设备状态，并发出连接/断开事件。
-    private func detectStateChangesAndEmitEvents(_ currentDevices: [BluetoothDeviceState]) {
+    func detectStateChangesAndEmitEvents(
+        _ currentDevices: [BluetoothDeviceState],
+        observedAt now: Date = Date(),
+        liveStates: [String: Bool] = [:]
+    ) {
+        recentLinks = recentLinks.filter { now.timeIntervalSince($0.value.time) < 1.2 }
         var currentStates: [String: Bool] = [:]
         var currentInfo: [String: BluetoothDeviceState] = [:]
-        let now = Date()
 
         for device in currentDevices {
             let key = stableEventKey(for: device)
@@ -234,14 +485,13 @@ final class BluetoothMonitor: ObservableObject {
 
         for device in currentDevices {
             let key = stableEventKey(for: device)
-            let oldConnected = previousConnectionStates[key]
+            let oldConnected = previousConnectionStates[key] ?? false
             let newConnected = device.isConnected
 
-            guard let oldConnected else {
-                // 新发现的设备只建立基线，避免应用启动或扫描补全时误弹窗。
-                previousConnectionStates[key] = newConnected
+            if previousConnectionStates[key] == nil {
+                // 初始快照已建立；运行中新连接的设备也需要经过确认后弹窗。
+                previousConnectionStates[key] = false
                 previousDeviceInfo[key] = device
-                continue
             }
 
             if isContinuityDevice(device) {
@@ -258,12 +508,16 @@ final class BluetoothMonitor: ObservableObject {
                 oldConnected: oldConnected,
                 newConnected: newConnected,
                 device: device,
-                observedAt: now
+                observedAt: now,
+                confirmedByLiveRead: liveStates[key] == newConnected
             )
         }
 
         // 使用快照遍历，因为确认状态时会更新 previousConnectionStates。
         for (key, oldConnected) in Array(previousConnectionStates) {
+            if !oldConnected && currentStates[key] == nil {
+                pendingConnectionTransitions.removeValue(forKey: key)
+            }
             if oldConnected && currentStates[key] == nil {
                 let oldDevice = previousDeviceInfo[key] ?? BluetoothDeviceState(
                     id: key,
@@ -296,7 +550,8 @@ final class BluetoothMonitor: ObservableObject {
         oldConnected: Bool,
         newConnected: Bool,
         device: BluetoothDeviceState,
-        observedAt: Date
+        observedAt: Date,
+        confirmedByLiveRead: Bool = false
     ) {
         guard oldConnected != newConnected else {
             pendingConnectionTransitions.removeValue(forKey: key)
@@ -317,16 +572,33 @@ final class BluetoothMonitor: ObservableObject {
         }
 
         let hasEnoughObservations = pending.observationCount >= minimumConnectionObservations
-        let hasLastedLongEnough = observedAt.timeIntervalSince(pending.firstObservedAt) >= connectionConfirmationDuration
+        // 实时读数与系统通知一致时快速确认。仅缓存、暂时消失等情况保留原来的防抖。
+        let delay: TimeInterval
+        if confirmedByLiveRead {
+            delay = recentLinks[key]?.connected == newConnected ? linkDelay : livePollDelay
+        } else {
+            delay = connectionConfirmationDuration
+        }
+        let deadline = pending.firstObservedAt.addingTimeInterval(delay)
+        let hasLastedLongEnough = observedAt >= deadline
 
         guard hasEnoughObservations && hasLastedLongEnough else {
             pendingConnectionTransitions[key] = pending
+            scheduleRecheck(at: deadline)
             return
         }
 
+        recentLinks.removeValue(forKey: key)
         previousConnectionStates[key] = newConnected
         previousDeviceInfo[key] = device
         pendingConnectionTransitions.removeValue(forKey: key)
+
+        if let earlier = earlyAudioAlerts.removeValue(forKey: key),
+           !newConnected, observedAt.timeIntervalSince(earlier) < 12 {
+            Logger(subsystem: "com.bysan.BluetoothPopup", category: "HeadphoneOutputs")
+                .notice("Bluetooth link closed; skipped duplicate alert")
+            return
+        }
 
         let event = BluetoothDeviceEvent(
             deviceName: device.name,
@@ -335,6 +607,9 @@ final class BluetoothMonitor: ObservableObject {
             timestamp: observedAt
         )
 
+        let elapsed = Int(observedAt.timeIntervalSince(pending.firstObservedAt) * 1000)
+        Logger(subsystem: "com.bysan.BluetoothPopup", category: "LinkMonitor")
+            .notice("Transition confirmed from first observation in \(elapsed, privacy: .public) ms")
         onDeviceEvent?(event)
     }
 
@@ -352,8 +627,9 @@ final class BluetoothMonitor: ObservableObject {
 
     /// 生成稳定事件 key。
     private func stableEventKey(for device: BluetoothDeviceState) -> String {
+        if isVirtualAddress(device.address) { return device.address }
         if looksLikeRealBluetoothAddress(device.address) {
-            return device.address.lowercased()
+            return canonicalAddress(device.address) ?? device.address.lowercased()
         }
 
         return normalizedDeviceName(device.name)
@@ -609,7 +885,7 @@ final class BluetoothMonitor: ObservableObject {
     }
 
     /// 合并多个来源的设备列表。
-    private func mergeDeviceSources(_ sources: [[BluetoothDeviceState]]) -> [BluetoothDeviceState] {
+    func mergeDeviceSources(_ sources: [[BluetoothDeviceState]]) -> [BluetoothDeviceState] {
         var mergedDevices: [BluetoothDeviceState] = []
 
         for source in sources {
@@ -623,6 +899,12 @@ final class BluetoothMonitor: ObservableObject {
                 if let existingIndex = mergedDevices.firstIndex(where: { existing in
                     let existingNameKey = normalizedDeviceName(existing.name)
 
+                    if isVirtualAddress(existing.address) && isVirtualAddress(device.address) {
+                        return existing.address == device.address
+                    }
+                    if let first = canonicalAddress(existing.address), let second = canonicalAddress(device.address) {
+                        return first == second
+                    }
                     return existing.address == device.address ||
                         existingNameKey == newNameKey ||
                         namesLookLikeSameDevice(existing.name, device.name)
@@ -631,7 +913,8 @@ final class BluetoothMonitor: ObservableObject {
 
                     let mergedName = chooseBetterDeviceName(old.name, device.name)
                     let mergedAddress = chooseBetterAddress(old.address, device.address)
-                    let mergedConnected = old.isConnected || device.isConnected
+                    // 来源按 profiler → IOBluetooth → GameController 排列；实时状态覆盖缓存。
+                    let mergedConnected = device.isConnected
 
                     mergedDevices[existingIndex] = BluetoothDeviceState(
                         id: mergedAddress,
@@ -753,7 +1036,7 @@ final class BluetoothMonitor: ObservableObject {
         ]
 
         for badName in badNames {
-            if lower.contains(badName) {
+            if lower == badName || (badName.hasPrefix("apple internal") && lower.contains(badName)) {
                 return false
             }
         }
@@ -866,23 +1149,14 @@ final class BluetoothMonitor: ObservableObject {
 
     /// 判断是否像真实蓝牙 MAC 地址。
     private func looksLikeRealBluetoothAddress(_ value: String) -> Bool {
-        let lower = value.lowercased()
+        canonicalAddress(value) != nil
+    }
 
-        if isVirtualAddress(lower) {
-            return false
-        }
-
-        let parts = lower.split(separator: "-")
-
-        if parts.count != 6 {
-            return false
-        }
-
-        return parts.allSatisfy { part in
-            part.count == 2 && part.allSatisfy { character in
-                character.isHexDigit
-            }
-        }
+    private func canonicalAddress(_ value: String) -> String? {
+        let lower = value.lowercased().replacingOccurrences(of: ":", with: "-")
+        let parts = lower.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 6, parts.allSatisfy({ $0.count == 2 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return nil }
+        return lower
     }
 
     /// 判断是否是虚拟地址。
