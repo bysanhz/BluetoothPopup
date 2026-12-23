@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CB0000000000000000000003 /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000003 /* ProcessRunner.swift */; };
+		CB0000000000000000000002 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000002 /* MediaStore.swift */; };
+		CB0000000000000000000001 /* LoginItemManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000001 /* LoginItemManager.swift */; };
 		9A6BCE752FA32D2200204675 /* BluetoothPopupApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE722FA32D2200204675 /* BluetoothPopupApp.swift */; };
 		9A6BCE772FA32D2200204675 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9A6BCE712FA32D2200204675 /* Assets.xcassets */; };
 		9A6BCE7A2FA32E3400204675 /* BluetoothMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE792FA32E2300204675 /* BluetoothMonitor.swift */; };
@@ -15,7 +18,10 @@
 		9A6BCE802FA330FC00204675 /* ScaledMediaCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */; };
 		9A6BCE822FA3315100204675 /* ToastViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE812FA3314F00204675 /* ToastViews.swift */; };
 		9A6BCE842FA331E400204675 /* BluetoothMenuContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */; };
+		CB0000000000000000000004 /* PopupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000004 /* PopupSettingsView.swift */; };
+		CB0000000000000000000006 /* DeviceToastEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000006 /* DeviceToastEditor.swift */; };
 		9AEAA2F52FA311F400E49EF6 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F42FA311DF00E49EF6 /* Models.swift */; };
+		CB0000000000000000000005 /* DeviceToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000005 /* DeviceToast.swift */; };
 		9AEAA2F72FA31EBB00E49EF6 /* Color+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */; };
 		9AEAA2F92FA31F7A00E49EF6 /* FontHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */; };
 		9AEAA2FB2FA3200100E49EF6 /* CommitTextFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */; };
@@ -28,6 +34,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		CA0000000000000000000003 /* ProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessRunner.swift; sourceTree = "<group>"; };
+		CA0000000000000000000002 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
+		CA0000000000000000000001 /* LoginItemManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItemManager.swift; sourceTree = "<group>"; };
 		9A4BD9762FA0B9D100DFCC70 /* BluetoothPopup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BluetoothPopup.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9A6BCE712FA32D2200204675 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9A6BCE722FA32D2200204675 /* BluetoothPopupApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothPopupApp.swift; sourceTree = "<group>"; };
@@ -38,7 +47,10 @@
 		9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaledMediaCanvasView.swift; sourceTree = "<group>"; };
 		9A6BCE812FA3314F00204675 /* ToastViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastViews.swift; sourceTree = "<group>"; };
 		9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothMenuContentView.swift; sourceTree = "<group>"; };
+		CA0000000000000000000004 /* PopupSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupSettingsView.swift; sourceTree = "<group>"; };
+		CA0000000000000000000006 /* DeviceToastEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceToastEditor.swift; sourceTree = "<group>"; };
 		9AEAA2F42FA311DF00E49EF6 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		CA0000000000000000000005 /* DeviceToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceToast.swift; sourceTree = "<group>"; };
 		9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
 		9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontHelper.swift; sourceTree = "<group>"; };
 		9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitTextFields.swift; sourceTree = "<group>"; };
@@ -105,6 +117,7 @@
 			children = (
 				9AEAA3022FA3261500E49EF6 /* FloatingToastModel.swift */,
 				9AEAA2F42FA311DF00E49EF6 /* Models.swift */,
+				CA0000000000000000000005 /* DeviceToast.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -120,6 +133,8 @@
 		9AEAA2EF2FA303FC00E49EF6 /* Managers */ = {
 			isa = PBXGroup;
 			children = (
+				CA0000000000000000000002 /* MediaStore.swift */,
+				CA0000000000000000000001 /* LoginItemManager.swift */,
 				9AEAA3062FA32CBD00E49EF6 /* FontPickerWindowManager.swift */,
 				9AEAA3042FA32A5C00E49EF6 /* ColorPickerWindowManager.swift */,
 				9AEAA3002FA321E500E49EF6 /* FloatingToastWindowManager.swift */,
@@ -133,6 +148,8 @@
 			isa = PBXGroup;
 			children = (
 				9A6BCE832FA331E200204675 /* BluetoothMenuContentView.swift */,
+				CA0000000000000000000004 /* PopupSettingsView.swift */,
+				CA0000000000000000000006 /* DeviceToastEditor.swift */,
 				9A6BCE812FA3314F00204675 /* ToastViews.swift */,
 				9A6BCE7F2FA330FA00204675 /* ScaledMediaCanvasView.swift */,
 				9A6BCE7D2FA32FD000204675 /* AnimatedMediaView.swift */,
@@ -144,6 +161,7 @@
 		9AEAA2F12FA3041900E49EF6 /* Support */ = {
 			isa = PBXGroup;
 			children = (
+				CA0000000000000000000003 /* ProcessRunner.swift */,
 				9AEAA2FA2FA31FFE00E49EF6 /* CommitTextFields.swift */,
 				9AEAA2F82FA31F7600E49EF6 /* FontHelper.swift */,
 				9AEAA2F62FA31EAA00E49EF6 /* Color+Hex.swift */,
@@ -161,7 +179,6 @@
 				9A4BD9722FA0B9D100DFCC70 /* Sources */,
 				9A4BD9732FA0B9D100DFCC70 /* Frameworks */,
 				9A4BD9742FA0B9D100DFCC70 /* Resources */,
-				9A4BD9842FA1B33500DFCC70 /* ShellScript */,
 			);
 			buildRules = (
 			);
@@ -219,33 +236,18 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXShellScriptBuildPhase section */
-		9A4BD9842FA1B33500DFCC70 /* ShellScript */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 12;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "# ======== newADD start======\n# 将 Xcode 构建出来的 BluetoothPopup.app 自动复制到项目目录下的 Products 文件夹。\n# 这个版本带诊断日志，适合排查 Run Script 是否真的执行。\n\nset -u\n\nDEST_DIR=\"${HOME}/Projects/BluetoothPopup/Products\"\nAPP_NAME=\"${PRODUCT_NAME:-BluetoothPopup}.app\"\nDEST_APP=\"${DEST_DIR}/${APP_NAME}\"\nLOG_FILE=\"${DEST_DIR}/copy_build.log\"\n\nmkdir -p \"${DEST_DIR}\"\n\n{\n    echo \"================ BluetoothPopup copy app script ================\"\n    echo \"DATE               = $(date)\"\n    echo \"HOME               = ${HOME}\"\n    echo \"PROJECT_DIR        = ${PROJECT_DIR:-<empty>}\"\n    echo \"BUILT_PRODUCTS_DIR = ${BUILT_PRODUCTS_DIR:-<empty>}\"\n    echo \"PRODUCT_NAME       = ${PRODUCT_NAME:-<empty>}\"\n    echo \"APP_NAME           = ${APP_NAME}\"\n    echo \"DEST_DIR           = ${DEST_DIR}\"\n    echo \"DEST_APP           = ${DEST_APP}\"\n    echo \"===============================================================\"\n} > \"${LOG_FILE}\"\n\nSRC_APP=\"${BUILT_PRODUCTS_DIR:-}/${APP_NAME}\"\n\nif [ ! -d \"${SRC_APP}\" ]; then\n    echo \"Primary source app not found: ${SRC_APP}\" >> \"${LOG_FILE}\"\n    echo \"Searching DerivedData...\" >> \"${LOG_FILE}\"\n\n    SRC_APP=\"$(find \"${HOME}/Library/Developer/Xcode/DerivedData\" \\\n        -path \"*/Build/Products/Debug/${APP_NAME}\" \\\n        -type d 2>/dev/null | head -n 1)\"\n\n    echo \"Fallback SRC_APP = ${SRC_APP}\" >> \"${LOG_FILE}\"\nfi\n\nif [ -z \"${SRC_APP}\" ] || [ ! -d \"${SRC_APP}\" ]; then\n    echo \"ERROR: Source app still not found.\" >> \"${LOG_FILE}\"\n    echo \"See log: ${LOG_FILE}\"\n    exit 1\nfi\n\nif [ -d \"${DEST_APP}\" ]; then\n    rm -rf \"${DEST_APP}\"\nfi\n\nditto \"${SRC_APP}\" \"${DEST_APP}\"\n\necho \"Copy succeeded: ${DEST_APP}\" >> \"${LOG_FILE}\"\necho \"================ done ================\" >> \"${LOG_FILE}\"\n# =========== newADD end ========\n";
-		};
-/* End PBXShellScriptBuildPhase section */
+
 
 /* Begin PBXSourcesBuildPhase section */
 		9A4BD9722FA0B9D100DFCC70 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CB0000000000000000000003 /* ProcessRunner.swift in Sources */,
+				CB0000000000000000000002 /* MediaStore.swift in Sources */,
+				CB0000000000000000000001 /* LoginItemManager.swift in Sources */,
 				9AEAA2F52FA311F400E49EF6 /* Models.swift in Sources */,
+				CB0000000000000000000005 /* DeviceToast.swift in Sources */,
 				9A6BCE752FA32D2200204675 /* BluetoothPopupApp.swift in Sources */,
 				9A6BCE7A2FA32E3400204675 /* BluetoothMonitor.swift in Sources */,
 				9A6BCE7E2FA32FD200204675 /* AnimatedMediaView.swift in Sources */,
@@ -255,6 +257,8 @@
 				9AEAA3052FA32A5E00E49EF6 /* ColorPickerWindowManager.swift in Sources */,
 				9A6BCE802FA330FC00204675 /* ScaledMediaCanvasView.swift in Sources */,
 				9A6BCE842FA331E400204675 /* BluetoothMenuContentView.swift in Sources */,
+				CB0000000000000000000004 /* PopupSettingsView.swift in Sources */,
+				CB0000000000000000000006 /* DeviceToastEditor.swift in Sources */,
 				9AEAA3072FA32CC000E49EF6 /* FontPickerWindowManager.swift in Sources */,
 				9AEAA2F72FA31EBB00E49EF6 /* Color+Hex.swift in Sources */,
 				9AEAA2FD2FA320BD00E49EF6 /* MediaImageCache.swift in Sources */,
@@ -390,7 +394,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = R858X74Z2C;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -413,13 +417,13 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.4;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bysan.BluetoothPopup;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -436,7 +440,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = R858X74Z2C;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -459,13 +463,13 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.4;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bysan.BluetoothPopup;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;

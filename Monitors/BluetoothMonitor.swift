@@ -182,6 +182,8 @@ final class BluetoothMonitor: ObservableObject {
     @Published var devices: [BluetoothDeviceState] = []
     @Published var lastUpdateText: String = "尚未刷新"
     @Published var isRefreshing: Bool = false
+    @Published var scanError: String?
+    private var profilerInFlight = false
     @Published var autoRefreshDescription: String = "自动刷新未启动"
 
     var onDeviceEvent: ((BluetoothDeviceEvent) -> Void)?
@@ -228,6 +230,16 @@ final class BluetoothMonitor: ObservableObject {
     deinit {
         stopAutoRefresh()
         GCController.stopWirelessControllerDiscovery()
+    }
+
+    func applyStoredRefreshSettings() {
+        let defaults = UserDefaults.standard
+        applyAutoRefreshSettings(
+            isEnabled: defaults.object(forKey: "autoRefreshEnabled") as? Bool ?? true,
+            intervalMs: defaults.object(forKey: "refreshIntervalMs") as? Int ?? 1000,
+            deepScanEnabled: defaults.bool(forKey: "deepScanEnabled"),
+            deepScanIntervalSec: defaults.object(forKey: "deepScanIntervalSec") as? Int ?? 10
+        )
     }
 
     /// 应用自动刷新设置。
@@ -321,7 +333,7 @@ final class BluetoothMonitor: ObservableObject {
             Logger(subsystem: "com.bysan.BluetoothPopup", category: "HeadphoneOutputs")
                 .notice("Headphone audio output removed; presenting early alert")
             onDeviceEvent?(BluetoothDeviceEvent(deviceName: device.name, displayAddress: device.displayAddress,
-                                               isConnected: false, timestamp: now))
+                                               isConnected: false, timestamp: now, kind: device.kind))
         }
     }
 
@@ -379,22 +391,13 @@ final class BluetoothMonitor: ObservableObject {
             forceDeepScan ||
             (deepScanEnabled && now.timeIntervalSince(lastProfilerRefreshAt) >= deepScanInterval)
 
-        let cachedProfilerSnapshot = cachedProfilerDevices
+        if shouldRefreshProfiler { startProfilerScan() }
+        let cachedProfilerSnapshot = now.timeIntervalSince(lastProfilerRefreshAt) <= max(20, deepScanInterval * 2)
+            ? cachedProfilerDevices : []
         let shouldUpdateVisibleText = showRefreshing || now.timeIntervalSince(lastVisibleUpdateAt) >= 1.0
 
         DispatchQueue.global(qos: .utility).async {
-            let profilerDevices: [BluetoothDeviceState]
-            let refreshedProfilerDevices: [BluetoothDeviceState]?
-
-            if shouldRefreshProfiler {
-                let freshProfilerDevices = self.readDevicesFromSystemProfiler()
-                profilerDevices = freshProfilerDevices
-                refreshedProfilerDevices = freshProfilerDevices
-            } else {
-                profilerDevices = cachedProfilerSnapshot
-                refreshedProfilerDevices = nil
-            }
-
+            let profilerDevices = cachedProfilerSnapshot
             let ioBluetoothDevices = self.readDevicesFromIOBluetooth()
             let gameControllerDevices = self.readDevicesFromGameController()
 
@@ -422,11 +425,6 @@ final class BluetoothMonitor: ObservableObject {
             let updateText = "上次刷新：\(formatter.string(from: Date()))"
 
             DispatchQueue.main.async {
-                if let refreshedProfilerDevices {
-                    self.cachedProfilerDevices = refreshedProfilerDevices
-                    self.lastProfilerRefreshAt = Date()
-                }
-
                 var live: [String: Bool] = [:]
                 for device in ioBluetoothDevices where !self.isContinuityDevice(device) {
                     if let address = self.canonicalAddress(device.address) {
@@ -447,7 +445,7 @@ final class BluetoothMonitor: ObservableObject {
                     self.lastVisibleUpdateAt = Date()
                 }
 
-                if showRefreshing {
+                if showRefreshing && !self.profilerInFlight {
                     self.isRefreshing = false
                 }
 
@@ -604,7 +602,8 @@ final class BluetoothMonitor: ObservableObject {
             deviceName: device.name,
             displayAddress: device.displayAddress,
             isConnected: newConnected,
-            timestamp: observedAt
+            timestamp: observedAt,
+            kind: device.kind
         )
 
         let elapsed = Int(observedAt.timeIntervalSince(pending.firstObservedAt) * 1000)
@@ -635,32 +634,35 @@ final class BluetoothMonitor: ObservableObject {
         return normalizedDeviceName(device.name)
     }
 
+    /// 深度扫描独立执行，不阻塞高频连接检测；每次最多一个进程。
+    private func startProfilerScan() {
+        guard !profilerInFlight else { return }
+        profilerInFlight = true
+        DispatchQueue.global(qos: .utility).async {
+            let result = Result { try self.readDevicesFromSystemProfiler() }
+            DispatchQueue.main.async {
+                self.lastProfilerRefreshAt = Date()
+                self.profilerInFlight = false
+                self.isRefreshing = false
+                switch result {
+                case .success(let devices):
+                    self.cachedProfilerDevices = devices
+                    self.scanError = nil
+                case .failure(let error):
+                    self.cachedProfilerDevices = []
+                    self.scanError = error.localizedDescription
+                }
+                self.refreshDevices()
+            }
+        }
+    }
+
     /// 通过 system_profiler 读取蓝牙设备。
-    private func readDevicesFromSystemProfiler() -> [BluetoothDeviceState] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
-        process.arguments = ["-json", "SPBluetoothDataType"]
-
-        let outputPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = Pipe()
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            return []
-        }
-
-        guard process.terminationStatus == 0 else {
-            return []
-        }
-
-        let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-
-        guard !data.isEmpty else {
-            return []
-        }
+    private func readDevicesFromSystemProfiler() throws -> [BluetoothDeviceState] {
+        let data = try ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/usr/sbin/system_profiler"),
+            arguments: ["-json", "SPBluetoothDataType", "-timeout", "6"]
+        )
 
         do {
             let json = try JSONSerialization.jsonObject(with: data, options: [])
@@ -673,7 +675,7 @@ final class BluetoothMonitor: ObservableObject {
             )
             return Array(devicesByID.values)
         } catch {
-            return []
+            throw error
         }
     }
 
@@ -787,7 +789,8 @@ final class BluetoothMonitor: ObservableObject {
             id: finalAddress,
             name: finalName,
             address: finalAddress,
-            isConnected: connected
+            isConnected: connected,
+            kind: .from(profiler: dict["device_minorType"] as? String)
         )
 
         if let oldState = devicesByID[finalAddress] {
@@ -795,7 +798,8 @@ final class BluetoothMonitor: ObservableObject {
                 id: finalAddress,
                 name: chooseBetterDeviceName(oldState.name, newState.name),
                 address: finalAddress,
-                isConnected: oldState.isConnected || newState.isConnected
+                isConnected: oldState.isConnected || newState.isConnected,
+                kind: newState.kind ?? oldState.kind
             )
 
             devicesByID[finalAddress] = mergedState
@@ -838,7 +842,8 @@ final class BluetoothMonitor: ObservableObject {
                 id: address,
                 name: name,
                 address: address,
-                isConnected: connected
+                isConnected: connected,
+                kind: .from(classOfDevice: device.classOfDevice)
             )
 
             currentDevices.append(state)
@@ -869,13 +874,14 @@ final class BluetoothMonitor: ObservableObject {
                 name = "Game Controller"
             }
 
-            let id = "gamecontroller:\(normalizedDeviceName(name))"
+            let id = "gamecontroller:\(ObjectIdentifier(controller))"
 
             let state = BluetoothDeviceState(
                 id: id,
                 name: name,
                 address: id,
-                isConnected: true
+                isConnected: true,
+                kind: .controller
             )
 
             result.append(state)
@@ -920,7 +926,8 @@ final class BluetoothMonitor: ObservableObject {
                         id: mergedAddress,
                         name: mergedName,
                         address: mergedAddress,
-                        isConnected: mergedConnected
+                        isConnected: mergedConnected,
+                        kind: device.kind ?? old.kind
                     )
                 } else {
                     mergedDevices.append(device)

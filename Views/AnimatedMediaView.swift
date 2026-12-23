@@ -62,46 +62,30 @@ struct AnimatedMediaView: NSViewRepresentable {
     final class Coordinator {
         var lastFilePath: String = ""
         var lastShouldAnimate: Bool = false
-        weak var imageView: WindowAwareImageView?
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.masksToBounds = true
+    // SwiftUI 给出画布缩放后的尺寸。避免 NSImageView 按原图尺寸撑开布局。
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: WindowAwareImageView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
 
+    func makeNSView(context: Context) -> WindowAwareImageView {
         let imageView = WindowAwareImageView(frame: .zero)
-        imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.imageAlignment = .alignCenter
         imageView.animates = false
         imageView.wantsLayer = true
         imageView.layer?.masksToBounds = true
-
-        container.addSubview(imageView)
-
-        NSLayoutConstraint.activate([
-            imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            imageView.topAnchor.constraint(equalTo: container.topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
-
-        context.coordinator.imageView = imageView
-        context.coordinator.lastShouldAnimate = shouldAnimate
-
-        return container
+        return imageView
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard let imageView = context.coordinator.imageView else {
-            return
-        }
-
+    func updateNSView(_ imageView: WindowAwareImageView, context: Context) {
         let fileChanged = context.coordinator.lastFilePath != filePath
         let animateChanged = context.coordinator.lastShouldAnimate != shouldAnimate
 
@@ -121,13 +105,11 @@ struct AnimatedMediaView: NSViewRepresentable {
             imageView.image = MediaImageCache.shared.staticPreviewImage(for: filePath)
         }
 
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.imageAlignment = .alignCenter
         imageView.wantsAnimation = shouldAnimate
     }
 
-    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
-        coordinator.imageView?.wantsAnimation = false
-        coordinator.imageView?.image = nil
+    static func dismantleNSView(_ nsView: WindowAwareImageView, coordinator: Coordinator) {
+        nsView.wantsAnimation = false
+        nsView.image = nil
     }
 }

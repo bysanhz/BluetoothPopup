@@ -1,77 +1,38 @@
-//
-//  BluetoothDeviceRowView.swift
-//  BluetoothPopup
-//
-//  使用方法：
-//  1. 本文件只负责菜单栏界面中单个蓝牙设备行的显示。
-//  2. BluetoothMenuContentView 会通过 ForEach 调用 BluetoothDeviceRowView。
-//  3. 修改后先 Command + B 检查编译。
-//
-
 import SwiftUI
 
-
-// ======== newADD start======
-/// 单个蓝牙设备行。
-///
-/// 详细说明：
-/// - 显示设备名称；
-/// - 显示设备地址或 GameController 在线信息；
-/// - 左侧圆点表示连接状态；
-/// - 右侧状态标签显示“已连接”或“未连接”。
 struct BluetoothDeviceRowView: View {
     let device: BluetoothDeviceState
+    let customize: () -> Void
+    @State private var details = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            statusDot
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(device.name)
-                    .font(.body)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Text(device.displayAddress)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 8)
-
-            statusBadge
+        Button { details.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: device.symbolName)
+                    .font(.system(size: 17)).frame(width: 32, height: 32)
+                    .foregroundStyle(device.isConnected ? Color.accentColor : .secondary)
+                    .background((device.isConnected ? Color.accentColor : .gray).opacity(0.09),
+                                in: RoundedRectangle(cornerRadius: 9))
+                Text(device.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                Text(device.isConnected ? "已连接" : "未连接").font(.callout).fixedSize()
+                    .foregroundStyle(device.isConnected ? Color(nsColor: .systemGreen) : .secondary)
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help("查看设备详情")
+        .popover(isPresented: $details) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(device.name, systemImage: device.symbolName).font(.headline)
+                Text(device.displayAddress).font(.body.monospaced()).textSelection(.enabled)
+                Text(device.isConnected ? "已连接" : "未连接").foregroundStyle(.secondary)
+                Divider()
+                Button {
+                    details = false
+                    customize()
+                } label: {
+                    Label("自定义此设备的弹窗…", systemImage: "slider.horizontal.3")
+                }
+            }.padding(16).frame(maxWidth: 300)
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.thinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.quaternary, lineWidth: 1)
-        )
-    }
-
-    private var statusDot: some View {
-        Circle()
-            .frame(width: 9, height: 9)
-            .foregroundStyle(device.isConnected ? .green : .gray)
-    }
-
-    private var statusBadge: some View {
-        Text(device.isConnected ? "已连接" : "未连接")
-            .font(.caption)
-            .fontWeight(.medium)
-            .foregroundStyle(device.isConnected ? .green : .secondary)
-            .padding(.vertical, 3)
-            .padding(.horizontal, 7)
-            .background(
-                Capsule()
-                    .fill(device.isConnected ? Color.green.opacity(0.12) : Color.gray.opacity(0.12))
-            )
     }
 }
-// =========== newADD end ========

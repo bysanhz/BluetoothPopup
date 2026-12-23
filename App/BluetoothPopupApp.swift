@@ -31,21 +31,59 @@
 //
 
 import SwiftUI
+import AppKit
+import Combine
 
 
 @main
 struct BluetoothPopupApp: App {
-    @StateObject private var monitor = BluetoothMonitor()
+    @NSApplicationDelegateAdaptor(BluetoothPopupDelegate.self) private var delegate
 
     var body: some Scene {
         MenuBarExtra("蓝牙弹窗", systemImage: "dot.radiowaves.left.and.right") {
-            BluetoothMenuContentView(monitor: monitor)
-                .onAppear {
-                    monitor.onDeviceEvent = { event in
-                        FloatingToastWindowManager.shared.show(event: event)
-                    }
-                }
+            BluetoothMenuContentView(monitor: delegate.monitor)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// 后台生命周期独立于菜单，登录启动后无需打开设置即可检测设备。
+final class BluetoothPopupDelegate: NSObject, NSApplicationDelegate {
+    let monitor = BluetoothMonitor()
+    private var settingsObserver: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let defaults = UserDefaults.standard
+        // 旧版没有 bundle identifier，设置曾保存在可执行文件名对应的域。
+        if !defaults.bool(forKey: "didMigrateLegacyDefaults") {
+            if let legacy = defaults.persistentDomain(forName: "BluetoothPopup") {
+                for (key, value) in legacy where defaults.object(forKey: key) == nil {
+                    defaults.set(value, forKey: key)
+                }
+            }
+            defaults.set(true, forKey: "didMigrateLegacyDefaults")
+        }
+        ToastLayout.migrateMediaScales(in: defaults)
+        defaults.register(defaults: [
+            "autoRefreshEnabled": true, "refreshIntervalMs": 1000,
+            "deepScanEnabled": false, "deepScanIntervalSec": 10
+        ])
+        monitor.onDeviceEvent = { event in
+            FloatingToastWindowManager.shared.show(event: event)
+        }
+        monitor.applyStoredRefreshSettings()
+        if !defaults.bool(forKey: "autoRefreshEnabled") {
+            monitor.refreshDevices()
+        }
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: .main
+        ) { [weak self] _ in
+            self?.monitor.applyStoredRefreshSettings()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        monitor.stopAutoRefresh()
+        if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
     }
 }

@@ -3,7 +3,7 @@
 //  BluetoothPopup
 //
 //  使用方法：
-//  1. 本文件只负责右上角浮动弹窗窗口的创建、定位、显示和隐藏。
+//  1. 本文件只负责浮动弹窗窗口的创建、定位、显示和隐藏。
 //  2. FloatingToastWindowManager.shared.show(event:) 用于显示一次连接/断开事件弹窗。
 //  3. 修改后先 Command + B 检查编译。
 //
@@ -14,7 +14,7 @@ import Foundation
 
 
 // ======== newADD start======
-/// 管理右上角浮动动画弹窗。
+/// 管理浮动动画弹窗。
 ///
 /// 详细说明：
 /// - 使用 NSPanel 创建一个无边框、非激活式浮动窗口；
@@ -27,6 +27,7 @@ final class FloatingToastWindowManager {
     private var panel: NSPanel?
     private var model: FloatingToastModel?
     private var hideWorkItem: DispatchWorkItem?
+    private var presentationID = UUID()
 
     private init() {}
 
@@ -92,19 +93,23 @@ final class FloatingToastWindowManager {
     }
 
     private func toastHeight(for event: BluetoothDeviceEvent) -> CGFloat {
-        ToastLayout.toastHeight(from: mediaHeightRaw(for: event))
+        let size = storedDouble(forKey: event.isConnected ? "connectedFontSize" : "disconnectedFontSize",
+                                defaultValue: ToastLayout.defaultSloganFontSize)
+        return ToastLayout.toastHeight(from: mediaHeightRaw(for: event), fontSize: size,
+                                       showAddress: UserDefaults.standard.bool(forKey: "toastShowAddress"))
     }
 
-    /// 显示一次右上角弹窗。
+    /// 显示一次弹窗。
     ///
     /// Args:
     /// - event: 蓝牙连接或断开事件。
     func show(event: BluetoothDeviceEvent) {
         DispatchQueue.main.async {
             self.hideWorkItem?.cancel()
+            self.presentationID = UUID()
 
-            let width = self.toastWidth(for: event)
-            let height = self.toastHeight(for: event)
+            let width = self.toastWidth(for: event) + ToastLayout.panelInset * 2
+            let height = self.toastHeight(for: event) + ToastLayout.panelInset * 2
 
             if let model = self.model, let panel = self.panel {
                 model.event = event
@@ -116,7 +121,7 @@ final class FloatingToastWindowManager {
                 self.position(panel: panel, event: event)
                 panel.orderFrontRegardless()
 
-                withAnimation(.easeOut(duration: 0.16)) {
+                withAnimation(.timingCurve(0.18, 0.82, 0.29, 1, duration: 0.24)) {
                     model.isVisible = true
                 }
 
@@ -141,6 +146,7 @@ final class FloatingToastWindowManager {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
+            panel.ignoresMouseEvents = true
             panel.level = .floating
             panel.hidesOnDeactivate = false
             panel.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
@@ -153,7 +159,7 @@ final class FloatingToastWindowManager {
             panel.orderFrontRegardless()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-                withAnimation(.easeOut(duration: 0.16)) {
+                withAnimation(.timingCurve(0.18, 0.82, 0.29, 1, duration: 0.24)) {
                     model.isVisible = true
                 }
             }
@@ -162,34 +168,31 @@ final class FloatingToastWindowManager {
         }
     }
 
-    /// 把弹窗定位到主屏幕右上角。
+    /// 把弹窗定位到主屏幕。
     private func position(panel: NSPanel, event: BluetoothDeviceEvent) {
         guard let screen = NSScreen.main else {
             return
         }
 
-        let margin: CGFloat = 14
+        let corner = ToastCorner(rawValue: UserDefaults.standard.string(forKey: "toastCorner") ?? "") ?? .topRight
         let frame = screen.visibleFrame
         let width = toastWidth(for: event)
         let height = toastHeight(for: event)
 
-        let x = frame.maxX - width - margin
-        let y = frame.maxY - height - margin
-
-        panel.setFrame(
-            NSRect(x: x, y: y, width: width, height: height),
-            display: true
-        )
+        let size = NSSize(width: width, height: height)
+        let card = NSRect(origin: corner.origin(in: frame, size: size), size: size)
+        panel.setFrame(card.insetBy(dx: -ToastLayout.panelInset, dy: -ToastLayout.panelInset), display: true)
     }
 
     /// 安排弹窗自动隐藏。
     private func scheduleHide(for model: FloatingToastModel) {
+        let presentationID = self.presentationID
         let workItem = DispatchWorkItem { [weak self, weak model] in
-            guard let self, let model else {
+            guard let self, let model, self.presentationID == presentationID else {
                 return
             }
 
-            withAnimation(.easeInOut(duration: 0.14)) {
+            withAnimation(.easeIn(duration: 0.16)) {
                 model.isVisible = false
             }
 
@@ -198,7 +201,7 @@ final class FloatingToastWindowManager {
                     return
                 }
 
-                if self.model === model {
+                if self.model === model && self.presentationID == presentationID {
                     self.panel?.orderOut(nil)
                     self.panel = nil
                     self.model = nil
@@ -207,7 +210,8 @@ final class FloatingToastWindowManager {
         }
 
         hideWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4, execute: workItem)
+        let seconds = ToastCorner.duration(UserDefaults.standard.double(forKey: "toastDuration"))
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: workItem)
     }
 }
 // =========== newADD end ========

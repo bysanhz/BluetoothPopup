@@ -63,8 +63,7 @@ struct ScaledMediaCanvasView: View {
 
             if hasMedia {
                 AnimatedMediaView(filePath: filePath, shouldAnimate: shouldAnimate)
-                    .frame(width: canvasWidth, height: canvasHeight)
-                    .scaleEffect(scale, anchor: .center)
+                    .frame(width: canvasWidth * scale, height: canvasHeight * scale)
                     .offset(x: offsetX, y: offsetY)
             } else {
                 ZStack {
@@ -83,10 +82,6 @@ struct ScaledMediaCanvasView: View {
         .frame(width: canvasWidth, height: canvasHeight)
         .clipShape(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(tint.opacity(0.35), lineWidth: 1.2)
         )
         .contentShape(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
